@@ -34,14 +34,15 @@ namespace
     constexpr int TIME_Y   = 151;
     constexpr int STATUS_Y = 160;
 
-    constexpr int META_W = SCREEN_W - INFO_X - 4;
+    constexpr int META_W = SCREEN_W - INFO_X;
 }
 
 DisplayManager::DisplayManager() :
     _display(
         PIN_TFT_CS,
         PIN_TFT_DC,
-        PIN_TFT_RST)
+        PIN_TFT_RST),
+    _textCanvas(META_W, 22)
 {
     _title[0] = 0;
     _artist[0] = 0;
@@ -76,6 +77,9 @@ bool DisplayManager::begin()
     _display.fillScreen(BG);
 
     drawAlbumFrame();
+
+    _titleScroller.begin(META_W);
+    _artistScroller.begin(META_W);
 
     _display.drawRect(
         BAR_X,
@@ -191,8 +195,50 @@ void DisplayManager::update()
     if(_errorScreen)
         return;
 
+    bool titleScrolled = false;
+    bool artistScrolled = false;
+
+    if (_tempMessageUntil == 0)
+    {
+        if (_titleScroller.isScrolling())
+        {
+            const int16_t previousOffset = _titleScroller.offset();
+            _titleScroller.update();
+            titleScrolled = (_titleScroller.offset() != previousOffset);
+        }
+
+        if (_artistScroller.isScrolling())
+        {
+            const int16_t previousOffset = _artistScroller.offset();
+            _artistScroller.update();
+            artistScrolled = (_artistScroller.offset() != previousOffset);
+        }
+    }
+
     if(!_dirty)
+    {
+        if (titleScrolled)
+        {
+            drawTextLine(
+                TITLE_Y,
+                _title,
+                2,
+                ACCENT,
+                _titleScroller);
+        }
+
+        if (artistScrolled)
+        {
+            drawTextLine(
+                ARTIST_Y,
+                _artist,
+                2,
+                FG,
+                _artistScroller);
+        }
+
         return;
+    }
 
     redraw();
 
@@ -270,39 +316,19 @@ void DisplayManager::drawAlbumFrame()
 }
 void DisplayManager::drawMetadata()
 {
-    // Title
-    _display.fillRect(
-        INFO_X,
+    drawTextLine(
         TITLE_Y,
-        META_W,
-        22,
-        BG);
+        _title,
+        2,
+        ACCENT,
+        _titleScroller);
 
-    _display.setTextWrap(false);
-    _display.setTextColor(ACCENT);
-    _display.setTextSize(2);
-
-    _display.setCursor(
-        INFO_X,
-        TITLE_Y);
-
-    _display.print(_title);
-
-    // Artist
-    _display.fillRect(
-        INFO_X,
+    drawTextLine(
         ARTIST_Y,
-        META_W,
-        22,
-        BG);
-
-    _display.setTextColor(FG);
-
-    _display.setCursor(
-        INFO_X,
-        ARTIST_Y);
-
-    _display.print(_artist);
+        _artist,
+        2,
+        FG,
+        _artistScroller);
 
     // Playlist
     _display.fillRect(
@@ -469,6 +495,63 @@ void DisplayManager::drawStatus()
             break;
     }
 }
+
+void DisplayManager::drawTextLine(int16_t y,
+                                  const char* text,
+                                  uint8_t size,
+                                  uint16_t color,
+                                  TextScroller& scroller)
+{
+    _textCanvas.fillScreen(BG);
+    _textCanvas.setTextWrap(false);
+    _textCanvas.setTextColor(color);
+    _textCanvas.setTextSize(size);
+    _textCanvas.setCursor(-scroller.offset(), 0);
+    _textCanvas.print(text);
+
+    if (scroller.isScrolling())
+    {
+        const int16_t repeatX =
+            static_cast<int16_t>(textWidth(text, size) + 24) -
+            scroller.offset();
+
+        _textCanvas.setCursor(repeatX, 0);
+        _textCanvas.print(text);
+    }
+
+    _display.drawRGBBitmap(
+        INFO_X,
+        y,
+        _textCanvas.getBuffer(),
+        META_W,
+        22);
+}
+
+uint16_t DisplayManager::textWidth(const char* text,
+                                   uint8_t size)
+{
+    if (!text)
+        text = "";
+
+    _display.setTextSize(size);
+
+    int16_t x1;
+    int16_t y1;
+    uint16_t w;
+    uint16_t h;
+
+    _display.getTextBounds(
+        text,
+        0,
+        0,
+        &x1,
+        &y1,
+        &w,
+        &h);
+
+    return w;
+}
+
 void DisplayManager::setTitle(const char* title)
 {
     if (!title)
@@ -483,6 +566,7 @@ void DisplayManager::setTitle(const char* title)
         sizeof(_title) - 1);
 
     _title[sizeof(_title) - 1] = '\0';
+    _titleScroller.setText(_title, textWidth(_title, 2));
 
     invalidate();
 }
@@ -501,6 +585,7 @@ void DisplayManager::setArtist(const char* artist)
         sizeof(_artist) - 1);
 
     _artist[sizeof(_artist) - 1] = '\0';
+    _artistScroller.setText(_artist, textWidth(_artist, 2));
 
     invalidate();
 }

@@ -8,6 +8,7 @@
 #include <Adafruit_ST7789.h>
 
 #include "Globals.h"
+#include "TextScroller.h"
 
 class DisplayManager
 {
@@ -63,6 +64,14 @@ private:
     void drawMetadata();
     void drawProgress();
     void drawStatus();
+    void drawTextLine(int16_t y,
+                      const char* text,
+                      uint8_t size,
+                      uint16_t color,
+                      TextScroller& scroller);
+
+    uint16_t textWidth(const char* text,
+                       uint8_t size);
 
     void drawCenteredText(
         int16_t x,
@@ -78,10 +87,14 @@ private:
 
 
     Adafruit_ST7789 _display;
+    GFXcanvas16 _textCanvas;
 
     char _title[MAX_TITLE_LENGTH];
     char _artist[MAX_ARTIST_LENGTH];
     char _playlist[MAX_FILENAME_LENGTH];
+
+    TextScroller _titleScroller;
+    TextScroller _artistScroller;
 
     uint8_t _volume;
 
