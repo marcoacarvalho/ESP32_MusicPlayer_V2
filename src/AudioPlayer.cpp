@@ -1,0 +1,282 @@
+#include "AudioPlayer.h"
+
+#include <SD.h>
+#include <string.h>
+
+#include "Utils.h"
+
+AudioPlayer* AudioPlayer::s_instance = nullptr;
+
+AudioPlayer::AudioPlayer()
+    : _state(PlayerState::Stopped),
+      _eof(false),
+      _volume(DEFAULT_VOLUME)
+{
+    _title[0] = '\0';
+    _artist[0] = '\0';
+}
+
+bool AudioPlayer::begin()
+{
+    s_instance = this;
+
+    bool ok = _audio.setPinout(
+        PIN_I2S_BCLK,
+        PIN_I2S_LRC,
+        PIN_I2S_DOUT);
+
+    _audio.setPCMCallback(pcmCallback);
+
+    setVolume(_volume);
+
+    return true;
+}
+
+void AudioPlayer::pcmCallback(int16_t sample[2])
+{
+    AudioPlayer* ap = AudioPlayer::instance();
+
+    if (!ap)
+        return;
+
+    const float g = ap->_replayGain;
+
+    if (g == 1.0f)
+        return;
+
+    int32_t left  = (int32_t)(sample[0] * g);
+    int32_t right = (int32_t)(sample[1] * g);
+
+    if (left > 32767) left = 32767;
+    if (left < -32768) left = -32768;
+
+    if (right > 32767) right = 32767;
+    if (right < -32768) right = -32768;
+
+    sample[0] = left;
+    sample[1] = right;
+}
+
+void AudioPlayer::update()
+{
+    static uint32_t last = 0;
+
+
+    _audio.loop();
+}
+
+bool AudioPlayer::play(const char* path)
+{
+    if (path == nullptr || path[0] == '\0')
+    {
+        return false;
+    }
+
+    _replayGain = 0.5f;
+
+    _audio.stopSong();
+
+    _eof = false;
+    _title[0] = '\0';
+    _artist[0] = '\0';
+
+    if (!_audio.connecttoFS(SD, path))
+    {
+        _state = PlayerState::Stopped;
+        return false;
+    }
+
+
+    _state = PlayerState::Playing;
+    return true;
+}
+
+void AudioPlayer::stop()
+{
+    _audio.stopSong();
+    _state = PlayerState::Stopped;
+    _eof = false;
+}
+
+void AudioPlayer::pause()
+{
+    if (_state != PlayerState::Playing)
+    {
+        return;
+    }
+
+    _audio.pauseResume();
+    _state = PlayerState::Paused;
+}
+
+void AudioPlayer::resume()
+{
+    if (_state != PlayerState::Paused)
+    {
+        return;
+    }
+
+    _audio.pauseResume();
+    _state = PlayerState::Playing;
+}
+
+void AudioPlayer::setVolume(uint8_t volume)
+{
+    _volume = Utils::clamp<uint8_t>(volume, MIN_VOLUME, MAX_VOLUME);
+    _audio.setVolume(_volume);
+}
+
+uint8_t AudioPlayer::volume() const
+{
+    return _volume;
+}
+
+bool AudioPlayer::isPlaying() const
+{
+    return _state == PlayerState::Playing;
+}
+
+bool AudioPlayer::isPaused() const
+{
+    return _state == PlayerState::Paused;
+}
+
+bool AudioPlayer::isStopped() const
+{
+    return _state == PlayerState::Stopped;
+}
+
+bool AudioPlayer::eof() const
+{
+    return _eof;
+}
+
+void AudioPlayer::clearEof()
+{
+    _eof = false;
+}
+
+uint32_t AudioPlayer::currentTime()
+{
+    return _audio.getAudioCurrentTime();
+}
+
+uint32_t AudioPlayer::totalTime()
+{
+    return _audio.getAudioFileDuration();
+}
+
+const char* AudioPlayer::title() const
+{
+    return _title;
+}
+
+const char* AudioPlayer::artist() const
+{
+    return _artist;
+}
+
+void AudioPlayer::onTitle(const char* title)
+{
+    Utils::safeCopy(_title,
+                    title ? title : "",
+                    sizeof(_title));
+}
+
+void AudioPlayer::onArtist(const char* artist)
+{
+    Utils::safeCopy(_artist,
+                    artist ? artist : "",
+                    sizeof(_artist));
+}
+
+void AudioPlayer::onEof()
+{
+    _eof = true;
+    _state = PlayerState::Stopped;
+}
+
+AudioPlayer* AudioPlayer::instance()
+{
+    return s_instance;
+}
+
+// -----------------------------------------------------------------------------
+// Audio library callbacks
+// -----------------------------------------------------------------------------
+
+void audio_info(const char* info)
+{
+    if (!info)
+        return;
+
+    if (strstr(info, "error") ||
+        strstr(info, "Error") ||
+        strstr(info, "ERROR") ||
+        strstr(info, "Failed") ||
+        strstr(info, "failed"))
+    {
+        Serial.print("Audio: ");
+        Serial.println(info);
+    }
+}
+
+void audio_showstreamtitle(const char* info)
+{
+
+    if (AudioPlayer::instance())
+        AudioPlayer::instance()->onTitle(info);
+}
+
+void audio_showstreamartist(const char* info)
+{
+
+    if (AudioPlayer::instance())
+        AudioPlayer::instance()->onArtist(info);
+}
+
+void audio_id3data(const char* info)
+{
+    Serial.print("ID3: ");
+    Serial.println(info);
+
+    if (!AudioPlayer::instance() || !info)
+        return;
+
+    if (strncmp(info, "TITLE: ", 7) == 0)
+    {
+        AudioPlayer::instance()->onTitle(info + 7);
+    }
+    else if (strncmp(info, "ARTIST: ", 8) == 0)
+    {
+        AudioPlayer::instance()->onArtist(info + 8);
+    }
+
+    static const char* rg = "REPLAYGAIN_TRACK_GAIN: ";
+
+    if (strncmp(info, rg, strlen(rg)) == 0)
+    {
+        float gain = atof(info + strlen(rg));
+
+        Serial.print("GAIN dB = ");
+        Serial.println(gain);
+
+        AudioPlayer::instance()->setReplayGainDb(gain);
+    }
+}
+
+void audio_eof_mp3(const char*)
+{
+    if (AudioPlayer::instance() != nullptr)
+    {
+        AudioPlayer::instance()->onEof();
+    }
+}
+
+void AudioPlayer::setReplayGainDb(float db)
+{
+    _replayGain = powf(10.0f, db / 20.0f);
+
+    Serial.print("ReplayGain=");
+    Serial.println(_replayGain, 4);
+}

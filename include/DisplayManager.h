@@ -1,0 +1,105 @@
+#ifndef DISPLAYMANAGER_H
+#define DISPLAYMANAGER_H
+
+#include <Arduino.h>
+#include <SPI.h>
+
+#include <Adafruit_GFX.h>
+#include <Adafruit_ST7789.h>
+
+#include "Globals.h"
+
+class DisplayManager
+{
+public:
+    DisplayManager();
+
+    bool begin();
+    void update();
+    bool _errorScreen = false;
+    void beginPlayerScreen();
+
+    //--------------------------------------------------------------------------
+    // Boot / Error screens
+    //--------------------------------------------------------------------------
+
+    void showSplash();
+    void showBootMessage(const char* message);
+    void showError(const char* title,
+                   const char* message);
+
+    //--------------------------------------------------------------------------
+    // Player UI
+    //--------------------------------------------------------------------------
+
+    void setTitle(const char* title);
+    void setArtist(const char* artist);
+    void setPlaylist(const char* playlist);
+
+    void setVolume(uint8_t volume);
+
+    void setProgress(uint32_t currentSeconds,
+                     uint32_t totalSeconds);
+
+    void setState(PlayerState state);
+    void setRepeatMode(RepeatMode mode);
+
+    void invalidate();
+
+    void showTemporaryMessage(const char* line1,
+                              const char* line2,
+                              uint32_t timeoutMs = 500);
+    void showTemporaryMessage(const char* line1,
+                              const char* line2,
+                              const char* line3,
+                              uint32_t timeoutMs = 500);
+    void clearTemporaryMessage();
+
+private:
+
+    void redraw();
+
+    void drawAlbumFrame();
+    void drawMetadata();
+    void drawProgress();
+    void drawStatus();
+
+    void drawCenteredText(
+        int16_t x,
+        int16_t y,
+        int16_t w,
+        const char* text,
+        uint8_t size,
+        uint16_t color);
+
+    void formatTime(
+        uint32_t seconds,
+        char* buffer);
+
+
+    Adafruit_ST7789 _display;
+
+    char _title[MAX_TITLE_LENGTH];
+    char _artist[MAX_ARTIST_LENGTH];
+    char _playlist[MAX_FILENAME_LENGTH];
+
+    uint8_t _volume;
+
+    uint32_t _currentTime;
+    uint32_t _totalTime;
+
+    PlayerState _state;
+    RepeatMode _repeatMode;
+
+    bool _dirty;
+    bool _restorePlayerScreen;
+    
+    char _tempLine1[32];
+    char _tempLine2[64];
+    char _tempLine3[MAX_FILENAME_LENGTH];
+
+    uint32_t _tempMessageUntil = 0;
+
+};
+
+#endif

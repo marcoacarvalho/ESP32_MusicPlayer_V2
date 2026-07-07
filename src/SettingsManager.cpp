@@ -1,0 +1,94 @@
+#include "SettingsManager.h"
+
+#include "Utils.h"
+
+SettingsManager::SettingsManager()
+    : _volume(DEFAULT_VOLUME),
+      _playlistIndex(0),
+      _trackIndex(0),
+      _repeatMode(RepeatMode::None)
+{
+}
+
+bool SettingsManager::begin()
+{
+    return _preferences.begin(PREF_NAMESPACE, false);
+}
+
+void SettingsManager::end()
+{
+    _preferences.end();
+}
+
+void SettingsManager::load()
+{
+    _volume = Utils::clamp<uint8_t>(
+        _preferences.getUChar(PREF_VOLUME, DEFAULT_VOLUME),
+        MIN_VOLUME,
+        MAX_VOLUME);
+
+    _playlistIndex = _preferences.getUShort(PREF_PLAYLIST, 0);
+    _trackIndex = _preferences.getUShort(PREF_TRACK, 0);
+
+    uint8_t mode = _preferences.getUChar(
+        PREF_REPEAT_MODE,
+        static_cast<uint8_t>(RepeatMode::None));
+
+    if (mode <= static_cast<uint8_t>(RepeatMode::All))
+        _repeatMode = static_cast<RepeatMode>(mode);
+    else
+        _repeatMode = RepeatMode::None;
+}
+
+void SettingsManager::save()
+{
+    _preferences.putUChar(PREF_VOLUME, _volume);
+    _preferences.putUShort(PREF_PLAYLIST, _playlistIndex);
+    _preferences.putUShort(PREF_TRACK, _trackIndex);
+    _preferences.putUChar(
+        PREF_REPEAT_MODE,
+        static_cast<uint8_t>(_repeatMode));
+}
+
+void SettingsManager::setVolume(uint8_t volume)
+{
+    _volume = Utils::clamp<uint8_t>(
+        volume,
+        MIN_VOLUME,
+        MAX_VOLUME);
+}
+
+uint8_t SettingsManager::volume() const
+{
+    return _volume;
+}
+
+void SettingsManager::setPlaylistIndex(uint16_t index)
+{
+    _playlistIndex = index;
+}
+
+uint16_t SettingsManager::playlistIndex() const
+{
+    return _playlistIndex;
+}
+
+void SettingsManager::setTrackIndex(uint16_t index)
+{
+    _trackIndex = index;
+}
+
+uint16_t SettingsManager::trackIndex() const
+{
+    return _trackIndex;
+}
+
+void SettingsManager::setRepeatMode(RepeatMode mode)
+{
+    _repeatMode = mode;
+}
+
+RepeatMode SettingsManager::repeatMode() const
+{
+    return _repeatMode;
+}

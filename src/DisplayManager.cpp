@@ -1,0 +1,670 @@
+#include "DisplayManager.h"
+
+#include <string.h>
+
+#include "Utils.h"
+
+namespace
+{
+    constexpr uint16_t SCREEN_W = 320;
+    constexpr uint16_t SCREEN_H = 170;
+
+    constexpr uint16_t BG     = ST77XX_BLACK;
+    constexpr uint16_t FG     = ST77XX_WHITE;
+    constexpr uint16_t ACCENT = ST77XX_CYAN;
+    constexpr uint16_t BAR    = ST77XX_GREEN;
+    constexpr uint16_t FRAME  = 0x4208;
+
+    constexpr int ART_X = 10;
+    constexpr int ART_Y = 10;
+    constexpr int ART_W = 120;
+    constexpr int ART_H = 120;
+
+    constexpr int INFO_X = 145;
+
+    constexpr int TITLE_Y    = 15;
+    constexpr int ARTIST_Y   = 45;
+    constexpr int PLAYLIST_Y = 75;
+
+    constexpr int BAR_X = 10;
+    constexpr int BAR_Y = 138;
+    constexpr int BAR_W = 300;
+    constexpr int BAR_H = 8;
+
+    constexpr int TIME_Y   = 151;
+    constexpr int STATUS_Y = 160;
+
+    constexpr int META_W = SCREEN_W - INFO_X - 4;
+}
+
+DisplayManager::DisplayManager() :
+    _display(
+        PIN_TFT_CS,
+        PIN_TFT_DC,
+        PIN_TFT_RST)
+{
+    _title[0] = 0;
+    _artist[0] = 0;
+    _playlist[0] = 0;
+
+    _volume = 0;
+
+    _currentTime = 0;
+    _totalTime = 0;
+
+    _state = PlayerState::Stopped;
+    _repeatMode = RepeatMode::None;
+
+    _dirty = true;
+    _restorePlayerScreen = false;
+    _errorScreen = false;
+}
+
+bool DisplayManager::begin()
+{
+    pinMode(PIN_TFT_BL, OUTPUT);
+    digitalWrite(PIN_TFT_BL, HIGH);
+
+    SPI.begin(
+        PIN_SD_SCK,
+        PIN_SD_MISO,
+        PIN_SD_MOSI);
+
+    _display.init(TFT_WIDTH, TFT_HEIGHT);
+    _display.setRotation(1);
+
+    _display.fillScreen(BG);
+
+    drawAlbumFrame();
+
+    _display.drawRect(
+        BAR_X,
+        BAR_Y,
+        BAR_W,
+        BAR_H,
+        FG);
+
+    _dirty = true;
+
+    return true;
+}
+
+void DisplayManager::showSplash()
+{
+    _errorScreen = false;
+
+    _display.fillScreen(BG);
+
+    _display.setTextColor(FG);
+    _display.setTextSize(3);
+
+    _display.setCursor(24,28);
+    _display.println("ESP32");
+
+    _display.setCursor(24,66);
+    _display.println("Music");
+
+    _display.setCursor(24,104);
+    _display.println("Player");
+
+    _display.drawRoundRect(
+        18,
+        145,
+        284,
+        10,
+        3,
+        FG);
+
+    _display.fillRect(
+        20,
+        147,
+        0,
+        6,
+        BAR);
+
+    delay(500);
+
+}
+
+void DisplayManager::showBootMessage(const char* msg)
+{
+    static uint8_t progress = 0;
+
+    if(progress < 100)
+        progress += 20;
+
+    _display.fillRect(
+        20,
+        118,
+        280,
+        20,
+        BG);
+
+    _display.setTextSize(2);
+    _display.setTextColor(ACCENT);
+
+    _display.setCursor(20,118);
+    _display.print(msg);
+
+    _display.fillRect(
+        20,
+        147,
+        progress * 280 / 100,
+        6,
+        BAR);
+}
+
+void DisplayManager::showError(
+    const char* title,
+    const char* message)
+{
+    _errorScreen = true;
+
+    _display.fillScreen(ST77XX_RED);
+
+    _display.setTextColor(ST77XX_WHITE);
+
+    _display.setTextSize(3);
+    _display.setCursor(15,20);
+    _display.println(title);
+
+    _display.drawLine(
+        10,
+        58,
+        310,
+        58,
+        ST77XX_WHITE);
+
+    _display.setTextSize(2);
+    _display.setCursor(15,78);
+    _display.println(message);
+}
+
+void DisplayManager::invalidate()
+{
+    if(!_errorScreen)
+        _dirty = true;
+}
+
+void DisplayManager::update()
+{
+    if(_errorScreen)
+        return;
+
+    if(!_dirty)
+        return;
+
+    redraw();
+
+    _dirty = false;
+}
+
+void DisplayManager::redraw()
+{
+    if (_tempMessageUntil)
+    {
+        if (millis() < _tempMessageUntil)
+        {
+            _display.fillScreen(ST77XX_BLACK);
+            _restorePlayerScreen = true;
+
+            drawCenteredText(
+                0,
+                72,
+                _display.width(),
+                _tempLine1,
+                2,
+                ST77XX_WHITE);
+
+            drawCenteredText(
+                0,
+                102,
+                _display.width(),
+                _tempLine2,
+                1,
+                ST77XX_YELLOW);
+
+            if (_tempLine3[0])
+            {
+                drawCenteredText(
+                    0,
+                    130,
+                    _display.width(),
+                    _tempLine3,
+                    1,
+                    ST77XX_WHITE);
+            }
+
+            return;
+        }
+
+        _tempMessageUntil = 0;
+
+        if (_restorePlayerScreen)
+        {
+            _restorePlayerScreen = false;
+            beginPlayerScreen();
+        }
+    }
+    drawMetadata();
+    drawProgress();
+    drawStatus();
+}
+
+void DisplayManager::drawAlbumFrame()
+{
+    _display.drawRect(
+        ART_X,
+        ART_Y,
+        ART_W,
+        ART_H,
+        FRAME);
+
+    drawCenteredText(
+        ART_X,
+        ART_Y + 55,
+        ART_W,
+        "NO COVER",
+        1,
+        FRAME);
+}
+void DisplayManager::drawMetadata()
+{
+    // Title
+    _display.fillRect(
+        INFO_X,
+        TITLE_Y,
+        META_W,
+        22,
+        BG);
+
+    _display.setTextWrap(false);
+    _display.setTextColor(ACCENT);
+    _display.setTextSize(2);
+
+    _display.setCursor(
+        INFO_X,
+        TITLE_Y);
+
+    _display.print(_title);
+
+    // Artist
+    _display.fillRect(
+        INFO_X,
+        ARTIST_Y,
+        META_W,
+        22,
+        BG);
+
+    _display.setTextColor(FG);
+
+    _display.setCursor(
+        INFO_X,
+        ARTIST_Y);
+
+    _display.print(_artist);
+
+    // Playlist
+    _display.fillRect(
+        INFO_X,
+        PLAYLIST_Y,
+        META_W,
+        12,
+        BG);
+
+    _display.setTextColor(ST77XX_YELLOW);
+    _display.setTextSize(1);
+
+    _display.setCursor(
+        INFO_X,
+        PLAYLIST_Y);
+
+    _display.print(_playlist);
+}
+
+void DisplayManager::drawProgress()
+{
+    static uint16_t lastFill = 0;
+
+    uint16_t fill = 0;
+
+    if (_totalTime > 0)
+    {
+        fill =
+            ((_currentTime * (BAR_W - 2)) /
+             _totalTime);
+    }
+
+    if (fill > lastFill)
+    {
+        _display.fillRect(
+            BAR_X + 1 + lastFill,
+            BAR_Y + 1,
+            fill - lastFill,
+            BAR_H - 2,
+            BAR);
+    }
+    else if (fill < lastFill)
+    {
+        _display.fillRect(
+            BAR_X + 1 + fill,
+            BAR_Y + 1,
+            lastFill - fill,
+            BAR_H - 2,
+            BG);
+    }
+
+    lastFill = fill;
+
+    _display.fillRect(
+        0,
+        TIME_Y,
+        SCREEN_W,
+        9,
+        BG);
+
+    char left[8];
+    char right[8];
+
+    formatTime(
+        _currentTime,
+        left);
+
+    formatTime(
+        _totalTime,
+        right);
+
+    _display.setTextSize(1);
+    _display.setTextColor(FG);
+
+    _display.setCursor(
+        10,
+        TIME_Y);
+
+    _display.print(left);
+
+    int16_t x1;
+    int16_t y1;
+    uint16_t w;
+    uint16_t h;
+
+    _display.getTextBounds(
+        right,
+        0,
+        0,
+        &x1,
+        &y1,
+        &w,
+        &h);
+
+    _display.setCursor(
+        SCREEN_W - w - 10,
+        TIME_Y);
+
+    _display.print(right);
+}
+
+void DisplayManager::drawStatus()
+{
+    _display.fillRect(
+        0,
+        STATUS_Y,
+        SCREEN_W,
+        10,
+        BG);
+
+    _display.setTextColor(FG);
+    _display.setTextSize(1);
+
+    _display.setCursor(
+        10,
+        STATUS_Y);
+
+    switch (_state)
+    {
+        case PlayerState::Playing:
+            _display.print("PLAY");
+            break;
+
+        case PlayerState::Paused:
+            _display.print("PAUSE");
+            break;
+
+        default:
+            _display.print("STOP");
+            break;
+    }
+
+    _display.setCursor(
+        90,
+        STATUS_Y);
+
+    _display.print("VOL ");
+    _display.print(_volume);
+
+    _display.setCursor(
+        170,
+        STATUS_Y);
+
+    switch (_repeatMode)
+    {
+        case RepeatMode::None:
+            _display.print("REP OFF");
+            break;
+
+        case RepeatMode::One:
+            _display.print("REP ONE");
+            break;
+
+        case RepeatMode::Playlist:
+            _display.print("REP LIST");
+            break;
+
+        case RepeatMode::All:
+            _display.print("REP ALL");
+            break;
+    }
+}
+void DisplayManager::setTitle(const char* title)
+{
+    if (!title)
+        title = "";
+
+    if (strcmp(_title, title) == 0)
+        return;
+
+    strncpy(
+        _title,
+        title,
+        sizeof(_title) - 1);
+
+    _title[sizeof(_title) - 1] = '\0';
+
+    invalidate();
+}
+
+void DisplayManager::setArtist(const char* artist)
+{
+    if (!artist)
+        artist = "";
+
+    if (strcmp(_artist, artist) == 0)
+        return;
+
+    strncpy(
+        _artist,
+        artist,
+        sizeof(_artist) - 1);
+
+    _artist[sizeof(_artist) - 1] = '\0';
+
+    invalidate();
+}
+
+void DisplayManager::setPlaylist(const char* playlist)
+{
+    if (!playlist)
+        playlist = "";
+
+    if (strcmp(_playlist, playlist) == 0)
+        return;
+
+    strncpy(
+        _playlist,
+        playlist,
+        sizeof(_playlist) - 1);
+
+    _playlist[sizeof(_playlist) - 1] = '\0';
+
+    invalidate();
+}
+
+void DisplayManager::setVolume(uint8_t volume)
+{
+    if (_volume == volume)
+        return;
+
+    _volume = volume;
+
+    invalidate();
+}
+
+void DisplayManager::setProgress(
+    uint32_t currentSeconds,
+    uint32_t totalSeconds)
+{
+    if (_currentTime == currentSeconds &&
+        _totalTime == totalSeconds)
+    {
+        return;
+    }
+
+    _currentTime = currentSeconds;
+    _totalTime = totalSeconds;
+
+    invalidate();
+}
+
+void DisplayManager::setState(PlayerState state)
+{
+    if (_state == state)
+        return;
+
+    _state = state;
+
+    invalidate();
+}
+
+void DisplayManager::setRepeatMode(RepeatMode mode)
+{
+    if (_repeatMode == mode)
+        return;
+
+    _repeatMode = mode;
+
+    invalidate();
+}
+
+void DisplayManager::drawCenteredText(
+    int16_t x,
+    int16_t y,
+    int16_t w,
+    const char* text,
+    uint8_t size,
+    uint16_t color)
+{
+    _display.setTextSize(size);
+    _display.setTextColor(color);
+
+    int16_t x1;
+    int16_t y1;
+    uint16_t tw;
+    uint16_t th;
+
+    _display.getTextBounds(
+        text,
+        0,
+        0,
+        &x1,
+        &y1,
+        &tw,
+        &th);
+
+    _display.setCursor(
+        x + ((w - tw) / 2),
+        y);
+
+    _display.print(text);
+}
+
+void DisplayManager::formatTime(
+    uint32_t seconds,
+    char* buffer)
+{
+    sprintf(
+        buffer,
+        "%02lu:%02lu",
+        (unsigned long)(seconds / 60),
+        (unsigned long)(seconds % 60));
+}
+
+void DisplayManager::beginPlayerScreen()
+{
+    _display.fillScreen(BG);
+
+    drawAlbumFrame();
+
+    _display.drawRect(
+        BAR_X,
+        BAR_Y,
+        BAR_W,
+        BAR_H,
+        FG);
+
+    _dirty = true;
+}
+
+void DisplayManager::showTemporaryMessage(const char* line1,
+                                          const char* line2,
+                                          uint32_t timeoutMs)
+{
+    Utils::safeCopy(_tempLine1, line1, sizeof(_tempLine1));
+    Utils::safeCopy(_tempLine2, line2, sizeof(_tempLine2));
+    _tempLine3[0] = '\0';
+
+    _tempMessageUntil = millis() + timeoutMs;
+
+    _dirty = true;
+}
+
+void DisplayManager::showTemporaryMessage(const char* line1,
+                                          const char* line2,
+                                          const char* line3,
+                                          uint32_t timeoutMs)
+{
+    Utils::safeCopy(_tempLine1, line1, sizeof(_tempLine1));
+    Utils::safeCopy(_tempLine2, line2, sizeof(_tempLine2));
+    Utils::safeCopy(_tempLine3, line3 ? line3 : "", sizeof(_tempLine3));
+
+    _tempMessageUntil = millis() + timeoutMs;
+
+    _dirty = true;
+}
+
+void DisplayManager::clearTemporaryMessage()
+{
+    _tempMessageUntil = 0;
+    _tempLine1[0] = '\0';
+    _tempLine2[0] = '\0';
+    _tempLine3[0] = '\0';
+
+    if (_restorePlayerScreen)
+    {
+        _restorePlayerScreen = false;
+        beginPlayerScreen();
+    }
+    else
+    {
+        invalidate();
+    }
+}
