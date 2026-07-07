@@ -326,14 +326,18 @@ void DisplayManager::drawProgress()
 {
     static uint16_t lastFill = 0;
 
+    constexpr uint16_t MAX_FILL = BAR_W - 2;
     uint16_t fill = 0;
 
     if (_totalTime > 0)
     {
         fill =
-            ((_currentTime * (BAR_W - 2)) /
+            ((_currentTime * MAX_FILL) /
              _totalTime);
     }
+
+    if (fill > MAX_FILL)
+        fill = MAX_FILL;
 
     if (fill > lastFill)
     {
