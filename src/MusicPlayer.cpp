@@ -1,4 +1,6 @@
 #include "MusicPlayer.h"
+
+#include <esp_heap_caps.h>
 #include "Utils.h"
 
 namespace
@@ -444,6 +446,201 @@ void MusicPlayer::playPrevious()
     reportNoPlayableTracks();
 }
 
+namespace
+{
+    const char* baseName(const char* path)
+    {
+        const char* slash = strrchr(path, '/');
+
+        return slash ? slash + 1 : path;
+    }
+
+    uint16_t adjustTop(uint16_t cursor, uint16_t top, uint16_t total)
+    {
+        if (total <= BROWSER_VISIBLE_ROWS)
+            return 0;
+
+        if (cursor < top)
+            return cursor;
+
+        if (cursor >= top + BROWSER_VISIBLE_ROWS)
+            return cursor - BROWSER_VISIBLE_ROWS + 1;
+
+        return top;
+    }
+}
+
+void MusicPlayer::enterBrowser()
+{
+    const uint16_t count = _playlists.playlistCount();
+
+    if (count == 0)
+        return;
+
+    for (uint16_t i = 0; i < count; ++i)
+    {
+        const auto* pl = _playlists.playlist(i);
+
+        _browseNames[i] = pl ? pl->name : "?";
+    }
+
+    _browsePlaylist = _playlists.currentPlaylistIndex();
+    _browsePlTop = adjustTop(_browsePlaylist, _browsePlTop, count);
+
+    loadBrowserTracks();
+
+    _screen = UiScreen::Browser;
+
+    _display.setBrowserActive(true);
+
+    refreshBrowser();
+}
+
+void MusicPlayer::exitBrowser()
+{
+    free(_browserTrackList);
+    _browserTrackList = nullptr;
+
+    free(_browserTrackNames);
+    _browserTrackNames = nullptr;
+
+    _browserTrackCount = 0;
+
+    _screen = UiScreen::Player;
+
+    _display.setBrowserActive(false);
+
+    _display.beginPlayerScreen();
+
+    syncDisplay();
+}
+
+void MusicPlayer::loadBrowserTracks()
+{
+    free(_browserTrackList);
+    _browserTrackList = nullptr;
+
+    free(_browserTrackNames);
+    _browserTrackNames = nullptr;
+
+    _browserTrackCount =
+        _playlists.readTrackList(_browsePlaylist, &_browserTrackList);
+
+    if (_browserTrackCount > 0 && _browserTrackList)
+    {
+        _browserTrackNames = static_cast<const char**>(
+            heap_caps_calloc(_browserTrackCount,
+                             sizeof(const char*),
+                             MALLOC_CAP_SPIRAM));
+
+        if (_browserTrackNames)
+        {
+            for (uint16_t i = 0; i < _browserTrackCount; ++i)
+                _browserTrackNames[i] =
+                    baseName(_browserTrackList[i].path);
+        }
+        else
+        {
+            _browserTrackCount = 0;
+        }
+    }
+    else
+    {
+        _browserTrackCount = 0;
+    }
+
+    _browseTrack = 0;
+    _browseTrTop = 0;
+}
+
+void MusicPlayer::refreshBrowser()
+{
+    DisplayManager::BrowserPane left;
+
+    left.items = _browseNames;
+    left.total = _playlists.playlistCount();
+    left.top = _browsePlTop;
+    left.cursor = _browsePlaylist;
+    left.playing = static_cast<int16_t>(_playlists.currentPlaylistIndex());
+
+    DisplayManager::BrowserPane right;
+
+    right.items = _browserTrackNames;
+    right.total = _browserTrackCount;
+    right.top = _browseTrTop;
+    right.cursor = _browseTrack;
+    right.playing =
+        (_browsePlaylist == _playlists.currentPlaylistIndex())
+            ? static_cast<int16_t>(_currentTrack) : -1;
+
+    _display.showBrowser(left, right);
+}
+
+void MusicPlayer::browseMovePlaylist(int delta)
+{
+    const uint16_t count = _playlists.playlistCount();
+
+    if (count == 0)
+        return;
+
+    int32_t next = static_cast<int32_t>(_browsePlaylist) + delta;
+
+    if (next < 0)
+        next = count - 1;
+    else if (next >= static_cast<int32_t>(count))
+        next = 0;
+
+    if (static_cast<uint16_t>(next) == _browsePlaylist)
+        return;
+
+    _browsePlaylist = static_cast<uint16_t>(next);
+
+    _browsePlTop = adjustTop(
+        _browsePlaylist, _browsePlTop, count);
+
+    loadBrowserTracks();
+
+    refreshBrowser();
+}
+
+void MusicPlayer::browseMoveTrack(int delta)
+{
+    if (_browserTrackCount == 0)
+        return;
+
+    int32_t next = static_cast<int32_t>(_browseTrack) + delta;
+
+    if (next < 0)
+        next = _browserTrackCount - 1;
+    else if (next >= static_cast<int32_t>(_browserTrackCount))
+        next = 0;
+
+    _browseTrack = static_cast<uint16_t>(next);
+
+    _browseTrTop = adjustTop(_browseTrack, _browseTrTop, _browserTrackCount);
+
+    refreshBrowser();
+}
+
+void MusicPlayer::browserCommit()
+{
+    if (!_playlists.loadPlaylist(_browsePlaylist))
+    {
+        _display.showTemporaryMessage(
+            "Playlist",
+            "is empty");
+
+        return;
+    }
+
+    const uint16_t track =
+        _browseTrack < _playlists.trackCount() ? _browseTrack : 0;
+
+    playTrack(track);
+
+    exitBrowser();
+}
+
 void MusicPlayer::showTrackUnavailable(const char* path)
 {
     const auto* pl =
@@ -554,6 +751,45 @@ void MusicPlayer::handleButtons()
 
 void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
 {
+    if (_screen == UiScreen::Browser)
+    {
+        switch (event.button)
+        {
+            case ButtonId::Play:
+                if (event.type == ButtonEvent::Click)
+                    browserCommit();
+                else if (event.type == ButtonEvent::LongPress)
+                    cycleRepeatMode();
+                break;
+
+            case ButtonId::Next:
+                if (event.type == ButtonEvent::Click)
+                    browseMoveTrack(1);
+                else if (event.type == ButtonEvent::LongPress)
+                    exitBrowser();
+                break;
+
+            case ButtonId::Previous:
+                if (event.type == ButtonEvent::Click)
+                    browseMoveTrack(-1);
+                break;
+
+            case ButtonId::VolumeUp:
+                if (event.type == ButtonEvent::Click ||
+                    event.type == ButtonEvent::Repeat)
+                    browseMovePlaylist(1);
+                break;
+
+            case ButtonId::VolumeDown:
+                if (event.type == ButtonEvent::Click ||
+                    event.type == ButtonEvent::Repeat)
+                    browseMovePlaylist(-1);
+                break;
+        }
+
+        return;
+    }
+
     switch (event.button)
     {
         case ButtonId::Play:
@@ -590,6 +826,10 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
                 event.type == ButtonEvent::Repeat)
             {
                 playNext();
+            }
+            else if (event.type == ButtonEvent::LongPress)
+            {
+                enterBrowser();
             }
             break;
 

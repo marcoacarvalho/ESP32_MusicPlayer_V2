@@ -49,6 +49,30 @@ private:
 
     void handleButtonEvent(const ButtonManager::Event& event);
 
+    // Playlist browser (modal screen)
+    enum class UiScreen : uint8_t { Player, Browser };
+
+    void enterBrowser();
+    void exitBrowser();
+    void refreshBrowser();
+    void loadBrowserTracks();
+    void browseMovePlaylist(int delta);
+    void browseMoveTrack(int delta);
+    void browserCommit();
+
+    UiScreen _screen = UiScreen::Player;
+
+    uint16_t _browsePlaylist = 0;
+    uint16_t _browseTrack = 0;
+    uint16_t _browsePlTop = 0;
+    uint16_t _browseTrTop = 0;
+
+    const char* _browseNames[MAX_PLAYLISTS];
+
+    PlaylistManager::TrackEntry* _browserTrackList = nullptr;
+    const char** _browserTrackNames = nullptr;
+    uint16_t _browserTrackCount = 0;
+
     void syncDisplay();
 
     AudioPlayer _audio;

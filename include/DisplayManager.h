@@ -14,6 +14,17 @@
 class DisplayManager
 {
 public:
+    // One scrollable list pane of the playlist browser. Indexes are
+    // absolute within the full item list; the display slices the window.
+    struct BrowserPane
+    {
+        const char* const* items;
+        uint16_t total;
+        uint16_t top;
+        uint16_t cursor;
+        int16_t playing;
+    };
+
     DisplayManager();
 
     bool begin();
@@ -53,6 +64,15 @@ public:
     void setRepeatMode(RepeatMode mode);
 
     void invalidate();
+
+    // Modal playlist browser (two panes). Painted immediately; the
+    // caller repaints on every navigation event.
+    void showBrowser(const BrowserPane& left,
+                     const BrowserPane& right);
+
+    // While active, the regular update/redraw pipeline (progress ticks,
+    // overlays) is suspended so it cannot paint over the browser.
+    void setBrowserActive(bool active);
 
     void showTemporaryMessage(const char* line1,
                               const char* line2,
@@ -118,6 +138,7 @@ private:
 
     bool _dirty;
     bool _restorePlayerScreen;
+    bool _browserActive = false;
     
     char _tempLine1[32];
     char _tempLine2[64];

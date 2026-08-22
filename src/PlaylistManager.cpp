@@ -2,6 +2,7 @@
 
 #include <FS.h>
 #include <SD.h>
+#include <esp_heap_caps.h>
 #include <string.h>
 
 #include "Utils.h"
@@ -270,6 +271,114 @@ bool PlaylistManager::trackPath(uint16_t wanted,
 uint16_t PlaylistManager::playlistCount() const
 {
     return _playlistCount;
+}
+
+uint16_t PlaylistManager::readTrackList(uint16_t playlistIndex,
+                                        TrackEntry** entries) const
+{
+    *entries = nullptr;
+
+    if (playlistIndex >= _playlistCount)
+        return 0;
+
+    File file = SD.open(_playlists[playlistIndex].path);
+
+    if (!file)
+        return 0;
+
+    // First pass: count non-comment lines so the buffer can be sized.
+    uint16_t count = 0;
+
+    char line[MAX_LINE_LENGTH];
+
+    while (file.available())
+    {
+        size_t len =
+            file.readBytesUntil(
+                '\n',
+                line,
+                sizeof(line) - 1);
+
+        line[len] = 0;
+
+        Utils::stripLineEnding(line);
+        Utils::trim(line);
+
+        if (line[0] == 0 || line[0] == '#')
+            continue;
+
+        ++count;
+    }
+
+    if (count == 0)
+    {
+        file.close();
+        return 0;
+    }
+
+    TrackEntry* list = static_cast<TrackEntry*>(
+        heap_caps_calloc(count, sizeof(TrackEntry), MALLOC_CAP_SPIRAM));
+
+    if (!list)
+    {
+        file.close();
+        return 0;
+    }
+
+    // Second pass: store normalized absolute paths.
+    file.seek(0);
+
+    uint16_t stored = 0;
+
+    while (file.available() && stored < count)
+    {
+        size_t len =
+            file.readBytesUntil(
+                '\n',
+                line,
+                sizeof(line) - 1);
+
+        line[len] = 0;
+
+        Utils::stripLineEnding(line);
+        Utils::trim(line);
+
+        if (line[0] == 0 || line[0] == '#')
+            continue;
+
+        constexpr const char PREFIX[] = "/media/music";
+        constexpr size_t PREFIX_LEN = sizeof(PREFIX) - 1;
+
+        char* dst = list[stored].path;
+        const size_t size = sizeof(list[stored].path);
+
+        if (strncmp(line, PREFIX, PREFIX_LEN) == 0)
+        {
+            Utils::safeCopy(dst, line + PREFIX_LEN, size);
+
+            if (dst[0] == '\0')
+                Utils::safeCopy(dst, "/", size);
+        }
+        else
+        {
+            Utils::safeCopy(dst, line, size);
+        }
+
+        normalizeMediaPath(dst, size);
+
+        ++stored;
+    }
+
+    file.close();
+
+    if (stored == 0)
+    {
+        free(list);
+        return 0;
+    }
+
+    *entries = list;
+    return stored;
 }
 
 const PlaylistManager::PlaylistEntry*

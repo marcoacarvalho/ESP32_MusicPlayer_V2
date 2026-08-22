@@ -51,6 +51,10 @@ constexpr const char PLAYLIST_DIRECTORY[] = "/playlists";
 constexpr size_t MAX_PLAYLISTS = 128;
 constexpr size_t MAX_TRACKS    = 2048;
 
+// Rows visible per pane in the playlist browser; keep in sync between
+// MusicPlayer (scroll windows) and DisplayManager (painting).
+constexpr uint16_t BROWSER_VISIBLE_ROWS = 12;
+
 constexpr size_t MAX_PATH_LENGTH     = 256;
 constexpr size_t MAX_FILENAME_LENGTH = 128;
 constexpr size_t MAX_TITLE_LENGTH    = 128;

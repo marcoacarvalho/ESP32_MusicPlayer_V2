@@ -200,9 +200,14 @@ void DisplayManager::invalidate()
         _dirty = true;
 }
 
+void DisplayManager::setBrowserActive(bool active)
+{
+    _browserActive = active;
+}
+
 void DisplayManager::update()
 {
-    if(_errorScreen)
+    if(_errorScreen || _browserActive)
         return;
 
     bool titleScrolled = false;
@@ -353,6 +358,77 @@ void DisplayManager::drawAlbumFrame()
         1,
         FRAME);
 }
+void DisplayManager::showBrowser(const BrowserPane& left,
+                                 const BrowserPane& right)
+{
+    constexpr int HEADER_H = 14;
+    constexpr int ROW_H = 12;
+    constexpr int LEFT_W = 120;
+    constexpr int RIGHT_X = LEFT_W + 2;
+    constexpr int VISIBLE = (SCREEN_H - HEADER_H - 2) / ROW_H;
+
+    auto drawPane = [&](int16_t x,
+                        int16_t w,
+                        const BrowserPane& pane)
+    {
+        const uint16_t visible =
+            (pane.total < VISIBLE) ? pane.total : VISIBLE;
+
+        for (uint16_t row = 0; row < visible; ++row)
+        {
+            const uint16_t index = pane.top + row;
+            const bool selected = (index == pane.cursor);
+            const int16_t y = HEADER_H + 2 + row * ROW_H;
+
+            if (selected)
+            {
+                _display.fillRect(
+                    x,
+                    y - 1,
+                    w,
+                    ROW_H,
+                    FG);
+            }
+
+            // Accent bar marking the currently playing item.
+            if (pane.playing >= 0 &&
+                index == static_cast<uint16_t>(pane.playing))
+            {
+                _display.fillRect(
+                    x,
+                    y - 1,
+                    2,
+                    ROW_H,
+                    BAR);
+            }
+
+            _display.setTextColor(selected ? BG : FG);
+            _display.setTextSize(1);
+
+            _display.setCursor(x + 2, y);
+            _display.print(pane.items[index]);
+        }
+    };
+
+    _display.fillScreen(BG);
+
+    // Header
+    _display.fillRect(0, 0, SCREEN_W, HEADER_H, FRAME);
+
+    _display.setTextColor(BG);
+    _display.setTextSize(1);
+
+    _display.setCursor(4, 4);
+
+    _display.print("BROWSE");
+
+    // Pane divider
+    _display.drawFastVLine(LEFT_W + 1, HEADER_H, SCREEN_H - HEADER_H, FRAME);
+
+    drawPane(2, LEFT_W - 6, left);
+    drawPane(RIGHT_X, SCREEN_W - RIGHT_X - 4, right);
+}
+
 void DisplayManager::drawMetadata()
 {
     drawTextLine(
@@ -840,6 +916,9 @@ void DisplayManager::showTemporaryMessage(const char* line1,
                                           const char* line2,
                                           uint32_t timeoutMs)
 {
+    if (_browserActive)
+        return;
+
     Utils::safeCopy(_tempLine1, line1, sizeof(_tempLine1));
     Utils::safeCopy(_tempLine2, line2, sizeof(_tempLine2));
     _tempLine3[0] = '\0';
@@ -854,6 +933,9 @@ void DisplayManager::showTemporaryMessage(const char* line1,
                                           const char* line3,
                                           uint32_t timeoutMs)
 {
+    if (_browserActive)
+        return;
+
     Utils::safeCopy(_tempLine1, line1, sizeof(_tempLine1));
     Utils::safeCopy(_tempLine2, line2, sizeof(_tempLine2));
     Utils::safeCopy(_tempLine3, line3 ? line3 : "", sizeof(_tempLine3));

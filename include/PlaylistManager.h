@@ -38,6 +38,12 @@ public:
                    char* path,
                    size_t size) const;
 
+    // Reads and normalizes every track path of ANY playlist (not just the
+    // loaded one) into a heap buffer the caller must free(). Lets the
+    // browser preview playlists without changing playback state.
+    uint16_t readTrackList(uint16_t playlistIndex,
+                           TrackEntry** entries) const;
+
     uint16_t currentPlaylistIndex() const;
 
     uint16_t currentTrackIndex() const;
