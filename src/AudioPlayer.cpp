@@ -85,11 +85,26 @@ bool AudioPlayer::play(const char* path)
     _eof = false;
     _title[0] = '\0';
     _artist[0] = '\0';
+    _album[0] = '\0';
+    _ext[0] = '\0';
 
     if (!_audio.connecttoFS(SD, path))
     {
         _state = PlayerState::Stopped;
         return false;
+    }
+
+    // Extension decides how quality is reported (bit depth vs bitrate).
+    const char* dot = strrchr(path, '.');
+
+    if (dot && strlen(dot + 1) < sizeof(_ext))
+    {
+        size_t i = 0;
+
+        for (; dot[1 + i] != '\0'; ++i)
+            _ext[i] = toupper(dot[1 + i]);
+
+        _ext[i] = '\0';
     }
 
 
@@ -182,6 +197,50 @@ const char* AudioPlayer::artist() const
     return _artist;
 }
 
+const char* AudioPlayer::album() const
+{
+    return _album;
+}
+
+void AudioPlayer::formatInfo(char* out, size_t size)
+{
+    if (size == 0)
+        return;
+
+    out[0] = '\0';
+
+    const bool lossless =
+        strcmp(_ext, "FLAC") == 0 ||
+        strcmp(_ext, "WAV") == 0 ||
+        strcmp(_ext, "AIFF") == 0;
+
+    const uint32_t sampleRate = _audio.getSampleRate();
+    const uint8_t bitsPerSample = _audio.getBitsPerSample();
+    const uint32_t bitRate = _audio.getBitRate();
+
+    size_t used = snprintf(out, size, "%s", _ext);
+
+    if (lossless)
+    {
+        if (sampleRate > 0 && used < size)
+            used += snprintf(out + used, size - used,
+                             " %lu.%lukHz",
+                             static_cast<unsigned long>(sampleRate / 1000),
+                             static_cast<unsigned long>((sampleRate % 1000) / 100));
+
+        if (bitsPerSample > 0 && used < size)
+            snprintf(out + used, size - used,
+                     " %ubit",
+                     static_cast<unsigned>(bitsPerSample));
+    }
+    else if (bitRate > 0 && used < size)
+    {
+        snprintf(out + used, size - used,
+                 " %lukbps",
+                 static_cast<unsigned long>((bitRate + 500) / 1000));
+    }
+}
+
 void AudioPlayer::onTitle(const char* title)
 {
     Utils::safeCopy(_title,
@@ -194,6 +253,13 @@ void AudioPlayer::onArtist(const char* artist)
     Utils::safeCopy(_artist,
                     artist ? artist : "",
                     sizeof(_artist));
+}
+
+void AudioPlayer::onAlbum(const char* album)
+{
+    Utils::safeCopy(_album,
+                    album ? album : "",
+                    sizeof(_album));
 }
 
 void AudioPlayer::onEof()
@@ -258,6 +324,10 @@ void audio_id3data(const char* info)
     else if (strncasecmp(info, "ARTIST: ", 8) == 0)
     {
         AudioPlayer::instance()->onArtist(info + 8);
+    }
+    else if (strncasecmp(info, "ALBUM: ", 7) == 0)
+    {
+        AudioPlayer::instance()->onAlbum(info + 7);
     }
 
     static const char* rg = "REPLAYGAIN_TRACK_GAIN: ";

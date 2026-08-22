@@ -36,7 +36,9 @@ public:
 
     void setTitle(const char* title);
     void setArtist(const char* artist);
+    void setAlbum(const char* album);
     void setPlaylist(const char* playlist);
+    void setFormat(const char* format);
 
     // Shows the given cover inside the album frame; nullptr restores the
     // "NO COVER" placeholder. The pointed canvas must stay valid.
@@ -99,7 +101,9 @@ private:
 
     char _title[MAX_TITLE_LENGTH];
     char _artist[MAX_ARTIST_LENGTH];
+    char _album[MAX_TITLE_LENGTH];
     char _playlist[MAX_FILENAME_LENGTH];
+    char _format[32];
 
     TextScroller _titleScroller;
     TextScroller _artistScroller;

@@ -22,9 +22,11 @@ namespace
 
     constexpr int INFO_X = 145;
 
-    constexpr int TITLE_Y    = 15;
-    constexpr int ARTIST_Y   = 45;
-    constexpr int PLAYLIST_Y = 75;
+    constexpr int TITLE_Y  = 15;
+    constexpr int ARTIST_Y = 45;
+    constexpr int ALBUM_Y  = 75;
+    constexpr int PLAYLIST_Y = 95;
+    constexpr int FORMAT_Y   = 115;
 
     constexpr int BAR_X = 10;
     constexpr int BAR_Y = 138;
@@ -51,7 +53,9 @@ DisplayManager::DisplayManager() :
 {
     _title[0] = 0;
     _artist[0] = 0;
+    _album[0] = 0;
     _playlist[0] = 0;
+    _format[0] = 0;
 
     _volume = 0;
 
@@ -365,6 +369,23 @@ void DisplayManager::drawMetadata()
         FG,
         _artistScroller);
 
+    // Album
+    _display.fillRect(
+        INFO_X,
+        ALBUM_Y,
+        META_W,
+        12,
+        BG);
+
+    _display.setTextColor(FG);
+    _display.setTextSize(1);
+
+    _display.setCursor(
+        INFO_X,
+        ALBUM_Y);
+
+    _display.print(_album);
+
     // Playlist
     _display.fillRect(
         INFO_X,
@@ -381,6 +402,23 @@ void DisplayManager::drawMetadata()
         PLAYLIST_Y);
 
     _display.print(_playlist);
+
+    // File type and quality
+    _display.fillRect(
+        INFO_X,
+        FORMAT_Y,
+        META_W,
+        12,
+        BG);
+
+    _display.setTextColor(FRAME);
+    _display.setTextSize(1);
+
+    _display.setCursor(
+        INFO_X,
+        FORMAT_Y);
+
+    _display.print(_format);
 }
 
 void DisplayManager::drawProgress()
@@ -621,6 +659,40 @@ void DisplayManager::setArtist(const char* artist)
 
     _artist[sizeof(_artist) - 1] = '\0';
     _artistScroller.setText(_artist, textWidth(_artist, 2));
+
+    invalidate();
+}
+
+void DisplayManager::setAlbum(const char* album)
+{
+    if (!album)
+        album = "";
+
+    if (strcmp(_album, album) == 0)
+        return;
+
+    strncpy(
+        _album,
+        album,
+        sizeof(_album) - 1);
+    _album[sizeof(_album) - 1] = '\0';
+
+    invalidate();
+}
+
+void DisplayManager::setFormat(const char* format)
+{
+    if (!format)
+        format = "";
+
+    if (strcmp(_format, format) == 0)
+        return;
+
+    strncpy(
+        _format,
+        format,
+        sizeof(_format) - 1);
+    _format[sizeof(_format) - 1] = '\0';
 
     invalidate();
 }

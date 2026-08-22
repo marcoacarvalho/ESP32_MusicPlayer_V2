@@ -37,10 +37,16 @@ public:
 
     const char* title() const;
     const char* artist() const;
+    const char* album() const;
+
+    // Composes a "TYPE quality" string (e.g. "FLAC 44.1kHz 16bit",
+    // "MP3 320kbps") for the file currently loaded.
+    void formatInfo(char* out, size_t size);
 
     // Called from Audio library callbacks.
     void onTitle(const char* title);
     void onArtist(const char* artist);
+    void onAlbum(const char* album);
     void onEof();
 
     // Gives the global callbacks access to the active instance.
@@ -63,6 +69,8 @@ private:
 
     char _title[MAX_TITLE_LENGTH];
     char _artist[MAX_ARTIST_LENGTH];
+    char _album[MAX_TITLE_LENGTH];
+    char _ext[8];
 };
 
 // -----------------------------------------------------------------------------
