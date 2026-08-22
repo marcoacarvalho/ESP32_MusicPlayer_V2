@@ -19,6 +19,7 @@ ButtonManager::ButtonManager()
         _buttons[i].stableState = HIGH;
         _buttons[i].lastReading = HIGH;
         _buttons[i].longPressSent = false;
+        _buttons[i].repeatSent = false;
         _buttons[i].lastDebounceTime = 0;
         _buttons[i].pressedTime = 0;
         _buttons[i].lastRepeatTime = 0;
@@ -73,6 +74,7 @@ void ButtonManager::processButton(ButtonState& button, ButtonId id)
             button.pressedTime = now;
             button.lastRepeatTime = now;
             button.longPressSent = false;
+            button.repeatSent = false;
 
             pushEvent(id, ButtonEvent::Press);
         }
@@ -80,7 +82,9 @@ void ButtonManager::processButton(ButtonState& button, ButtonId id)
         {
             pushEvent(id, ButtonEvent::Release);
 
-            if (!button.longPressSent)
+            // A hold that already produced long-press or repeat events
+            // must not fire an extra click on release.
+            if (!button.longPressSent && !button.repeatSent)
             {
                 pushEvent(id, ButtonEvent::Click);
             }
@@ -99,10 +103,8 @@ void ButtonManager::processButton(ButtonState& button, ButtonId id)
             pushEvent(id, ButtonEvent::LongPress);
         }
 
-        // repeat only for selected buttons
+        // repeat only for selected buttons (volume sweeping)
         const bool repeatable =
-            id == ButtonId::Next ||
-            id == ButtonId::Previous ||
             id == ButtonId::VolumeUp ||
             id == ButtonId::VolumeDown;
 
@@ -111,6 +113,7 @@ void ButtonManager::processButton(ButtonState& button, ButtonId id)
             (now - button.lastRepeatTime) >= BUTTON_REPEAT_RATE_MS)
         {
             button.lastRepeatTime = now;
+            button.repeatSent = true;
             pushEvent(id, ButtonEvent::Repeat);
         }
     }

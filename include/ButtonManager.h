@@ -31,6 +31,7 @@ private:
         bool lastReading;
 
         bool longPressSent;
+        bool repeatSent;
 
         uint32_t lastDebounceTime;
         uint32_t pressedTime;
