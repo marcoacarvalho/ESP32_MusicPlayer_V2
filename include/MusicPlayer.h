@@ -23,6 +23,11 @@ public:
 private:
     bool playTrack(uint16_t index);
 
+    // True while the player advances on its own (EOF/boot restore):
+    // unavailable-track overlays are suppressed so unattended playback
+    // through stretches of missing files cannot strobe the screen.
+    bool _autoAdvancing = false;
+
     bool _nextTrackPending = false;
 
     uint32_t _trackStartedAt = 0;

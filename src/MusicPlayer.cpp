@@ -104,6 +104,8 @@ bool MusicPlayer::begin()
 
     if (_playlists.playlistCount() > 0)
     {
+        _autoAdvancing = true;
+
         uint16_t playlist = _settings.playlistIndex();
 
         if (playlist >= _playlists.playlistCount())
@@ -126,6 +128,8 @@ bool MusicPlayer::begin()
             _currentTrack = 0;
             playNext();
         }
+
+        _autoAdvancing = false;
     }
 
     _display.setVolume(_audio.volume());
@@ -157,7 +161,10 @@ void MusicPlayer::update()
     if (_nextTrackPending)
     {
         _nextTrackPending = false;
+
+        _autoAdvancing = true;
         playNext(true);
+        _autoAdvancing = false;
     }
 
     // Flush deferred settings once the value has been stable for a while.
@@ -650,17 +657,22 @@ void MusicPlayer::showTrackUnavailable(const char* path)
     // The failing track has no art to show; drop back to the placeholder.
     _display.setCover(nullptr);
 
+    if (_autoAdvancing)
+        return;
+
     // Show only the file name, not the full SD path.
     const char* name = path ? strrchr(path, '/') : nullptr;
     name = name ? name + 1 : (path ? path : "");
 
     // Non-blocking: the overlay auto-expires via DisplayManager while
-    // the scan continues immediately. If the scan lands on a playable
-    // track the notice stays visible until its timeout elapses.
+    // the scan continues immediately. The timeout is long enough that a
+    // run of missing files does not strobe the screen during unattended
+    // auto-advance.
     _display.showTemporaryMessage(
         "Track unavailable",
         name,
-        pl ? pl->name : "");
+        pl ? pl->name : "",
+        1200);
 
     // The skip scan runs inside MusicPlayer::update() and can chew
     // through many missing files before returning, starving the normal

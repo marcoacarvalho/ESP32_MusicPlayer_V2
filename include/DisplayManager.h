@@ -84,6 +84,17 @@ public:
     void clearTemporaryMessage();
 
 private:
+    void paintBrowserPane(const BrowserPane& pane,
+                          int16_t x,
+                          int16_t w);
+
+    void drawBrowserRow(const BrowserPane& pane,
+                        uint16_t index,
+                        int16_t x,
+                        int16_t w,
+                        bool forceUnselected = false);
+
+private:
 
     void redraw();
 
@@ -116,6 +127,7 @@ private:
 
     Adafruit_ST7789 _display;
     GFXcanvas16 _textCanvas;
+    GFXcanvas16 _timeCanvas;
     const GFXcanvas16* _cover = nullptr;
     bool _coverDirty = false;
 
@@ -137,8 +149,12 @@ private:
     RepeatMode _repeatMode;
 
     bool _dirty;
+    bool _progressDirty = false;
     bool _restorePlayerScreen;
     bool _browserActive = false;
+    bool _browserValid = false;
+    BrowserPane _drawnLeft = {};
+    BrowserPane _drawnRight = {};
     
     char _tempLine1[32];
     char _tempLine2[64];

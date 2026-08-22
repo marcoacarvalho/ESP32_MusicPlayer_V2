@@ -49,7 +49,8 @@ DisplayManager::DisplayManager() :
         PIN_TFT_CS,
         PIN_TFT_DC,
         PIN_TFT_RST),
-    _textCanvas(META_W, 22)
+    _textCanvas(META_W, 22),
+    _timeCanvas(SCREEN_W, 9)
 {
     _title[0] = 0;
     _artist[0] = 0;
@@ -79,6 +80,12 @@ bool DisplayManager::begin()
         PIN_SD_SCK,
         PIN_SD_MISO,
         PIN_SD_MOSI);
+
+    // TFT and SD share one SPI bus and the audio decoder streams from SD
+    // continuously during playback. At the library default of 40 MHz the
+    // interleaved transactions corrupt pixels (visible as flicker on
+    // large redraws like cover art), so run the TFT at a bus-safe clock.
+    _display.setSPISpeed(27000000);
 
     _display.init(TFT_WIDTH, TFT_HEIGHT);
     _display.setRotation(1);
@@ -202,13 +209,28 @@ void DisplayManager::invalidate()
 
 void DisplayManager::setBrowserActive(bool active)
 {
+    if (_browserActive == active)
+        return;
+
     _browserActive = active;
+    _browserValid = false;
 }
 
 void DisplayManager::update()
 {
     if(_errorScreen || _browserActive)
         return;
+
+    // Cheap per-second progress refresh, skipped when a full repaint or
+    // overlay is pending anyway.
+    if (_progressDirty && !_dirty && !_tempMessageUntil)
+    {
+        drawProgress();
+
+        _progressDirty = false;
+
+        return;
+    }
 
     bool titleScrolled = false;
     bool artistScrolled = false;
@@ -303,8 +325,18 @@ void DisplayManager::redraw()
 
         if (_restorePlayerScreen)
         {
+            // Restore the player screen incrementally: a full
+            // beginPlayerScreen() here wipes the panel black and reads as
+            // flicker when overlays fire repeatedly during auto-advance.
             _restorePlayerScreen = false;
-            beginPlayerScreen();
+
+            s_barFill = 0;
+            _coverDirty = true;
+
+            redraw();
+            _dirty = false;
+
+            return;
         }
     }
 
@@ -320,6 +352,8 @@ void DisplayManager::redraw()
     drawMetadata();
     drawProgress();
     drawStatus();
+
+    _progressDirty = false;
 }
 
 void DisplayManager::drawAlbumFrame()
@@ -358,75 +392,137 @@ void DisplayManager::drawAlbumFrame()
         1,
         FRAME);
 }
+namespace
+{
+    constexpr int BR_HEADER_H = 14;
+    constexpr int BR_ROW_H = 12;
+    constexpr int BR_LEFT_W = 120;
+    constexpr int BR_RIGHT_X = BR_LEFT_W + 2;
+    constexpr int BR_VISIBLE = (SCREEN_H - BR_HEADER_H - 2) / BR_ROW_H;
+}
+
+void DisplayManager::paintBrowserPane(const BrowserPane& pane,
+                                      int16_t x,
+                                      int16_t w)
+{
+    const uint16_t visible =
+        (pane.total < BROWSER_VISIBLE_ROWS) ? pane.total : BROWSER_VISIBLE_ROWS;
+
+    for (uint16_t row = 0; row < visible; ++row)
+    {
+        drawBrowserRow(pane, pane.top + row, x, w);
+    }
+}
+
+void DisplayManager::drawBrowserRow(const BrowserPane& pane,
+                                    uint16_t index,
+                                    int16_t x,
+                                    int16_t w,
+                                    bool forceUnselected)
+{
+    const uint16_t row = index - pane.top;
+    const bool selected = !forceUnselected && (index == pane.cursor);
+    const int16_t y = BR_HEADER_H + 2 + row * BR_ROW_H;
+
+    if (selected)
+    {
+        _display.fillRect(x, y - 1, w, BR_ROW_H, FG);
+    }
+    else
+    {
+        // Rows are repainted in place when the cursor moves away; the
+        // previous selection strip must be erased explicitly.
+        _display.fillRect(x, y - 1, w, BR_ROW_H, BG);
+    }
+
+    // Accent bar marking the currently playing item.
+    if (pane.playing >= 0 && index == static_cast<uint16_t>(pane.playing))
+    {
+        _display.fillRect(x, y - 1, 2, BR_ROW_H, BAR);
+    }
+
+    _display.setTextColor(selected ? BG : FG);
+    _display.setTextSize(1);
+
+    _display.setCursor(x + 2, y);
+    _display.print(pane.items[index]);
+}
+
 void DisplayManager::showBrowser(const BrowserPane& left,
                                  const BrowserPane& right)
 {
-    constexpr int HEADER_H = 14;
-    constexpr int ROW_H = 12;
-    constexpr int LEFT_W = 120;
-    constexpr int RIGHT_X = LEFT_W + 2;
-    constexpr int VISIBLE = (SCREEN_H - HEADER_H - 2) / ROW_H;
 
-    auto drawPane = [&](int16_t x,
-                        int16_t w,
-                        const BrowserPane& pane)
+    if (!_browserValid)
     {
-        const uint16_t visible =
-            (pane.total < VISIBLE) ? pane.total : VISIBLE;
+        _display.fillScreen(BG);
 
-        for (uint16_t row = 0; row < visible; ++row)
-        {
-            const uint16_t index = pane.top + row;
-            const bool selected = (index == pane.cursor);
-            const int16_t y = HEADER_H + 2 + row * ROW_H;
+        _display.fillRect(0, 0, SCREEN_W, BR_HEADER_H, FRAME);
 
-            if (selected)
-            {
-                _display.fillRect(
-                    x,
-                    y - 1,
-                    w,
-                    ROW_H,
-                    FG);
-            }
+        _display.setTextColor(BG);
+        _display.setTextSize(1);
 
-            // Accent bar marking the currently playing item.
-            if (pane.playing >= 0 &&
-                index == static_cast<uint16_t>(pane.playing))
-            {
-                _display.fillRect(
-                    x,
-                    y - 1,
-                    2,
-                    ROW_H,
-                    BAR);
-            }
+        _display.setCursor(4, 4);
 
-            _display.setTextColor(selected ? BG : FG);
-            _display.setTextSize(1);
+        _display.print("BROWSE");
 
-            _display.setCursor(x + 2, y);
-            _display.print(pane.items[index]);
-        }
-    };
+        _display.drawFastVLine(
+            BR_LEFT_W + 1,
+            BR_HEADER_H,
+            SCREEN_H - BR_HEADER_H,
+            FRAME);
 
-    _display.fillScreen(BG);
+        paintBrowserPane(left, 2, BR_LEFT_W - 6);
+        paintBrowserPane(
+            right,
+            BR_RIGHT_X,
+            SCREEN_W - BR_RIGHT_X - 4);
 
-    // Header
-    _display.fillRect(0, 0, SCREEN_W, HEADER_H, FRAME);
+        _drawnLeft = left;
+        _drawnRight = right;
+        _browserValid = true;
 
-    _display.setTextColor(BG);
-    _display.setTextSize(1);
+        return;
+    }
 
-    _display.setCursor(4, 4);
+    const bool leftFull =
+        left.items != _drawnLeft.items ||
+        left.total != _drawnLeft.total ||
+        left.top != _drawnLeft.top ||
+        left.playing != _drawnLeft.playing;
 
-    _display.print("BROWSE");
+    const bool rightFull =
+        right.items != _drawnRight.items ||
+        right.total != _drawnRight.total ||
+        right.top != _drawnRight.top ||
+        right.playing != _drawnRight.playing;
 
-    // Pane divider
-    _display.drawFastVLine(LEFT_W + 1, HEADER_H, SCREEN_H - HEADER_H, FRAME);
+    // A pane whose data scrolled or changed needs a full repaint of its
+    // row area only; a plain cursor move just swaps two highlight strips.
+    if (leftFull)
+    {
+        _display.fillRect(2, BR_HEADER_H + 1, BR_LEFT_W - 4, SCREEN_H - BR_HEADER_H - 2, BG);
+        paintBrowserPane(left, 2, BR_LEFT_W - 6);
+        _drawnLeft = left;
+    }
+    else if (left.cursor != _drawnLeft.cursor)
+    {
+        drawBrowserRow(_drawnLeft, _drawnLeft.cursor, 2, BR_LEFT_W - 6, true);
+        _drawnLeft.cursor = left.cursor;
+        drawBrowserRow(_drawnLeft, left.cursor, 2, BR_LEFT_W - 6);
+    }
 
-    drawPane(2, LEFT_W - 6, left);
-    drawPane(RIGHT_X, SCREEN_W - RIGHT_X - 4, right);
+    if (rightFull)
+    {
+        _display.fillRect(BR_RIGHT_X, BR_HEADER_H + 1, SCREEN_W - BR_RIGHT_X - 2, SCREEN_H - BR_HEADER_H - 2, BG);
+        paintBrowserPane(right, BR_RIGHT_X, SCREEN_W - BR_RIGHT_X - 4);
+        _drawnRight = right;
+    }
+    else if (right.cursor != _drawnRight.cursor)
+    {
+        drawBrowserRow(_drawnRight, _drawnRight.cursor, BR_RIGHT_X, SCREEN_W - BR_RIGHT_X - 4, true);
+        _drawnRight.cursor = right.cursor;
+        drawBrowserRow(_drawnRight, right.cursor, BR_RIGHT_X, SCREEN_W - BR_RIGHT_X - 4);
+    }
 }
 
 void DisplayManager::drawMetadata()
@@ -533,12 +629,11 @@ void DisplayManager::drawProgress()
 
     s_barFill = fill;
 
-    _display.fillRect(
-        0,
-        TIME_Y,
-        SCREEN_W,
-        9,
-        BG);
+    // Render the time row offscreen and blit it in one transfer so the
+    // erase/draw cycle is invisible.
+    _timeCanvas.fillScreen(BG);
+    _timeCanvas.setTextSize(1);
+    _timeCanvas.setTextColor(FG);
 
     char left[8];
     char right[8];
@@ -553,21 +648,16 @@ void DisplayManager::drawProgress()
         right,
         sizeof(right));
 
-    _display.setTextSize(1);
-    _display.setTextColor(FG);
+    _timeCanvas.setCursor(10, 0);
 
-    _display.setCursor(
-        10,
-        TIME_Y);
-
-    _display.print(left);
+    _timeCanvas.print(left);
 
     int16_t x1;
     int16_t y1;
     uint16_t w;
     uint16_t h;
 
-    _display.getTextBounds(
+    _timeCanvas.getTextBounds(
         right,
         0,
         0,
@@ -576,11 +666,18 @@ void DisplayManager::drawProgress()
         &w,
         &h);
 
-    _display.setCursor(
+    _timeCanvas.setCursor(
         SCREEN_W - w - 10,
-        TIME_Y);
+        0);
 
-    _display.print(right);
+    _timeCanvas.print(right);
+
+    _display.drawRGBBitmap(
+        0,
+        TIME_Y,
+        _timeCanvas.getBuffer(),
+        SCREEN_W,
+        9);
 }
 
 void DisplayManager::drawStatus()
@@ -814,7 +911,9 @@ void DisplayManager::setProgress(
     _currentTime = currentSeconds;
     _totalTime = totalSeconds;
 
-    invalidate();
+    // Progress ticks once a second; a full-screen invalidate here would
+    // repaint every widget and read as flicker.
+    _progressDirty = true;
 }
 
 void DisplayManager::setState(PlayerState state)
