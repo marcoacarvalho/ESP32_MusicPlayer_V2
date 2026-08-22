@@ -572,7 +572,12 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
 
                     _display.setState(PlayerState::Playing);
                     _display.invalidate();
-                }   // <-- missing in your code
+                }
+                else if (_audio.isStopped())
+                {
+                    // Restart the restored/current track.
+                    playTrack(_currentTrack);
+                }
             }
             else if (event.type == ButtonEvent::LongPress)
             {
