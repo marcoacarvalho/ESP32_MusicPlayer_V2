@@ -116,8 +116,6 @@ bool MusicPlayer::begin()
 
             if (!playTrack(_currentTrack))
             {
-                showTrackUnavailable();
-
                 playNext();
             }
         }
@@ -184,6 +182,7 @@ bool MusicPlayer::playTrack(uint16_t index)
 
     if (!_playlists.trackPath(index, path, sizeof(path)))
     {
+        showTrackUnavailable(nullptr);
         return false;
     }
 
@@ -195,6 +194,8 @@ bool MusicPlayer::playTrack(uint16_t index)
     if (!_audio.play(path))
     {
         Serial.println("FAILED");
+
+        showTrackUnavailable(path);
 
         return false;
     }
@@ -251,7 +252,6 @@ void MusicPlayer::playNext(bool endOfTrack)
         if (playTrack(_currentTrack))
             return;
 
-        showTrackUnavailable();
         // The repeated track can no longer be played; fall through and
         // scan forward instead of getting stuck retrying it.
     }
@@ -269,26 +269,31 @@ void MusicPlayer::playNext(bool endOfTrack)
         uint16_t hopTrack = _currentTrack + 1;
         uint16_t hopCount = _playlists.trackCount();
 
-        // Playlists finished without a playable track since the last
-        // success. A full lap of the card stops the player.
-        uint16_t deadPlaylists = 0;
+        // Empty/dead playlists are hopped over. When the scan circles all
+        // the way back to the starting playlist it gets one more full
+        // pass; only if that also yields nothing does the player stop.
+        const uint16_t startPlaylist = _playlists.currentPlaylistIndex();
+        bool circledOnce = false;
 
         for (;;)
         {
             if (hopTrack >= hopCount)
             {
-                deadPlaylists++;
-
-                if (deadPlaylists >= playlistCount)
-                {
-                    reportNoPlayableTracks();
-                    return;
-                }
-
                 uint16_t next = _playlists.currentPlaylistIndex() + 1;
 
                 if (next >= playlistCount)
                     next = 0;
+
+                if (next == startPlaylist)
+                {
+                    if (circledOnce)
+                    {
+                        reportNoPlayableTracks();
+                        return;
+                    }
+
+                    circledOnce = true;
+                }
 
                 _playlists.loadPlaylist(next);
                 hopCount = _playlists.trackCount();
@@ -298,8 +303,6 @@ void MusicPlayer::playNext(bool endOfTrack)
 
             if (playTrack(hopTrack))
                 return;
-
-            showTrackUnavailable();
 
             ++hopTrack;
         }
@@ -339,8 +342,6 @@ void MusicPlayer::playNext(bool endOfTrack)
         if (playTrack(nextTrack))
             return;
 
-        showTrackUnavailable();
-
         nextTrack++;
         attempts++;
     }
@@ -365,28 +366,32 @@ void MusicPlayer::playPrevious()
         int32_t hopTrack = static_cast<int32_t>(_currentTrack) - 1;
         uint16_t hopCount = _playlists.trackCount();
 
-        // Playlists finished without a playable track since the last
-        // success. A full lap of the card stops the player.
-        uint16_t deadPlaylists = 0;
+        // Mirrors playNext(): hop over dead playlists; one extra pass of
+        // the starting playlist after a full circle, then stop.
+        const uint16_t startPlaylist = _playlists.currentPlaylistIndex();
+        bool circledOnce = false;
 
         for (;;)
         {
             if (hopTrack < 0)
             {
-                deadPlaylists++;
-
-                if (deadPlaylists >= playlistCount)
-                {
-                    reportNoPlayableTracks();
-                    return;
-                }
-
                 uint16_t prev = _playlists.currentPlaylistIndex();
 
                 if (prev == 0)
                     prev = playlistCount - 1;
                 else
                     prev--;
+
+                if (prev == startPlaylist)
+                {
+                    if (circledOnce)
+                    {
+                        reportNoPlayableTracks();
+                        return;
+                    }
+
+                    circledOnce = true;
+                }
 
                 _playlists.loadPlaylist(prev);
                 hopCount = _playlists.trackCount();
@@ -396,8 +401,6 @@ void MusicPlayer::playPrevious()
 
             if (playTrack(hopTrack))
                 return;
-
-            showTrackUnavailable();
 
             --hopTrack;
         }
@@ -434,8 +437,6 @@ void MusicPlayer::playPrevious()
         if (playTrack(prevTrack))
             return;
 
-        showTrackUnavailable();
-
         prevTrack--;
         attempts++;
     }
@@ -443,19 +444,31 @@ void MusicPlayer::playPrevious()
     reportNoPlayableTracks();
 }
 
-void MusicPlayer::showTrackUnavailable()
+void MusicPlayer::showTrackUnavailable(const char* path)
 {
     const auto* pl =
         _playlists.playlist(
             _playlists.currentPlaylistIndex());
+
+    // The failing track has no art to show; drop back to the placeholder.
+    _display.setCover(nullptr);
+
+    // Show only the file name, not the full SD path.
+    const char* name = path ? strrchr(path, '/') : nullptr;
+    name = name ? name + 1 : (path ? path : "");
 
     // Non-blocking: the overlay auto-expires via DisplayManager while
     // the scan continues immediately. If the scan lands on a playable
     // track the notice stays visible until its timeout elapses.
     _display.showTemporaryMessage(
         "Track unavailable",
-        "Skipping...",
+        name,
         pl ? pl->name : "");
+
+    // The skip scan runs inside MusicPlayer::update() and can chew
+    // through many missing files before returning, starving the normal
+    // display refresh. Paint the overlay now so it is actually visible.
+    _display.update();
 }
 
 void MusicPlayer::stopPlaybackUI()

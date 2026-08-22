@@ -36,7 +36,7 @@ private:
 
     void playPrevious();
 
-    void showTrackUnavailable();
+    void showTrackUnavailable(const char* path);
 
     void stopPlaybackUI();
     void reportNoPlayableTracks();
