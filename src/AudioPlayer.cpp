@@ -249,11 +249,13 @@ void audio_id3data(const char* info)
     if (!AudioPlayer::instance() || !info)
         return;
 
-    if (strncmp(info, "TITLE: ", 7) == 0)
+    // The decoder reports tags as "Title: x" / "Artist: y" (and ID3v2.2
+    // as "TT2"-style names), so compare case-insensitively.
+    if (strncasecmp(info, "TITLE: ", 7) == 0)
     {
         AudioPlayer::instance()->onTitle(info + 7);
     }
-    else if (strncmp(info, "ARTIST: ", 8) == 0)
+    else if (strncasecmp(info, "ARTIST: ", 8) == 0)
     {
         AudioPlayer::instance()->onArtist(info + 8);
     }

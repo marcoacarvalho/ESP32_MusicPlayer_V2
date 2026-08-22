@@ -44,7 +44,7 @@ The audio lib calls weak global C functions (`audio_id3data`, `audio_showstreamt
 ## Known quirks
 
 - `PlaylistManager::nextTrack()`, `previousTrack()`, `currentTrackIndex()`, `setCurrentTrackIndex()` are declared in the header but **not implemented** — calling them is a linker error. Track navigation logic lives in `MusicPlayer::playNext()/playPrevious()` instead.
-- M3U track paths are expected to start with `/media/music`; that prefix is stripped in `PlaylistManager::trackPath()`.
+- M3U track paths may be absolute, `/media/music`-prefixed, or relative (e.g. `../Artist/Album/x.flac`); `PlaylistManager::trackPath()` normalizes all of them to absolute SD paths.
 - `trackCount()` counts non-comment M3U lines once, but `trackPath()` re-opens and re-scans the .m3u on every call (no cached list).
 - Repeat mode is persisted in NVS and restored on boot; long-pressing Play cycles None → One → Playlist → All.
 

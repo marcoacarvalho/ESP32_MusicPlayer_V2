@@ -37,6 +37,9 @@ private:
 
     void showTrackUnavailable();
 
+    void stopPlaybackUI();
+    void reportNoPlayableTracks();
+
     void cycleRepeatMode();
 
     void markSettingsDirty();

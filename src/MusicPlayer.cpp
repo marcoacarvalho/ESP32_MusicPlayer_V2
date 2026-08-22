@@ -246,91 +246,53 @@ void MusicPlayer::playNext(bool endOfTrack)
         // scan forward instead of getting stuck retrying it.
     }
 
+    const uint16_t playlistCount = _playlists.playlistCount();
+
+    if (playlistCount == 0)
+        return;
+
     if (mode == RepeatMode::All)
     {
-        const uint16_t playlistCount = _playlists.playlistCount();
+        // Playlist centric behavior: unplayable entries are skipped only
+        // within the current playlist. Other playlists are entered solely
+        // through the end-of-playlist boundary, never by hunting files.
+        uint16_t hopTrack = _currentTrack + 1;
+        uint16_t hopCount = _playlists.trackCount();
 
-        if (playlistCount == 0)
+        // Playlists finished without a playable track since the last
+        // success. A full lap of the card stops the player.
+        uint16_t deadPlaylists = 0;
+
+        for (;;)
         {
-            _display.showError(
-                "PLAYLIST",
-                "No playable tracks");
-
-            _audio.stop();
-            _display.setState(PlayerState::Stopped);
-            _display.invalidate();
-            return;
-        }
-
-        uint16_t playlist = _playlists.currentPlaylistIndex();
-        uint16_t startTrack = _currentTrack + 1;
-        uint16_t tracks = _playlists.trackCount();
-        const uint16_t firstPlaylist = playlist;
-        const uint16_t firstTrack = startTrack;
-        bool searchLeadingTracks = (firstTrack > 0);
-
-        if (startTrack >= tracks)
-        {
-            playlist++;
-
-            if (playlist >= playlistCount)
-                playlist = 0;
-
-            startTrack = 0;
-            searchLeadingTracks = false;
-        }
-
-        for (uint16_t checked = 0; checked < playlistCount; checked++)
-        {
-            if (_playlists.currentPlaylistIndex() != playlist ||
-                checked > 0)
+            if (hopTrack >= hopCount)
             {
-                _playlists.loadPlaylist(playlist);
-            }
+                deadPlaylists++;
 
-            tracks = _playlists.trackCount();
-
-            for (uint16_t track = startTrack; track < tracks; track++)
-            {
-                if (playTrack(track))
+                if (deadPlaylists >= playlistCount)
+                {
+                    reportNoPlayableTracks();
                     return;
+                }
 
-                showTrackUnavailable();
+                uint16_t next = _playlists.currentPlaylistIndex() + 1;
+
+                if (next >= playlistCount)
+                    next = 0;
+
+                _playlists.loadPlaylist(next);
+                hopCount = _playlists.trackCount();
+                hopTrack = 0;
+                continue;
             }
 
-            playlist++;
+            if (playTrack(hopTrack))
+                return;
 
-            if (playlist >= playlistCount)
-                playlist = 0;
+            showTrackUnavailable();
 
-            startTrack = 0;
+            ++hopTrack;
         }
-
-        if (searchLeadingTracks)
-        {
-            _playlists.loadPlaylist(firstPlaylist);
-            tracks = _playlists.trackCount();
-
-            if (firstTrack < tracks)
-                tracks = firstTrack;
-
-            for (uint16_t track = 0; track < tracks; track++)
-            {
-                if (playTrack(track))
-                    return;
-
-                showTrackUnavailable();
-            }
-        }
-
-        _display.showError(
-            "PLAYLIST",
-            "No playable tracks");
-
-        _audio.stop();
-        _display.setState(PlayerState::Stopped);
-        _display.invalidate();
-        return;
     }
 
     const uint16_t count = _playlists.trackCount();
@@ -355,9 +317,7 @@ void MusicPlayer::playNext(bool endOfTrack)
                     // reaching here means a manual skip past the last track
                     // (or the repeated track became unplayable).
                     // (RepeatMode::All is handled above and cannot occur.)
-                    _audio.stop();
-                    _display.setState(PlayerState::Stopped);
-                    _display.invalidate();
+                    stopPlaybackUI();
                     return;
 
                 case RepeatMode::Playlist:
@@ -375,105 +335,62 @@ void MusicPlayer::playNext(bool endOfTrack)
         attempts++;
     }
 
-    _display.showError(
-        "PLAYLIST",
-        "No playable tracks");
-
-    _audio.stop();
-    _display.setState(PlayerState::Stopped);
-    _display.invalidate();
+    reportNoPlayableTracks();
 }
 
 void MusicPlayer::playPrevious()
 {
     const RepeatMode mode = _settings.repeatMode();
 
+    const uint16_t playlistCount = _playlists.playlistCount();
+
+    if (playlistCount == 0)
+        return;
+
     if (mode == RepeatMode::All)
     {
-        const uint16_t playlistCount = _playlists.playlistCount();
+        // Playlist centric behavior, mirrored: unplayable entries are
+        // skipped backwards within the current playlist. Other playlists
+        // are entered solely through the start-of-playlist boundary.
+        int32_t hopTrack = static_cast<int32_t>(_currentTrack) - 1;
+        uint16_t hopCount = _playlists.trackCount();
 
-        if (playlistCount == 0)
+        // Playlists finished without a playable track since the last
+        // success. A full lap of the card stops the player.
+        uint16_t deadPlaylists = 0;
+
+        for (;;)
         {
-            _display.showError(
-                "PLAYLIST",
-                "No playable tracks");
-
-            _audio.stop();
-            _display.setState(PlayerState::Stopped);
-            _display.invalidate();
-            return;
-        }
-
-        // Walk backwards through the current playlist, then through the
-        // previous playlists, wrapping from the first to the last one.
-        int32_t playlist = _playlists.currentPlaylistIndex();
-        int32_t startTrack = static_cast<int32_t>(_currentTrack) - 1;
-
-        const int32_t firstPlaylist = playlist;
-
-        if (startTrack < 0)
-        {
-            playlist--;
-
-            if (playlist < 0)
-                playlist = playlistCount - 1;
-
-            startTrack = -1;   // begin visited playlists at their last track
-        }
-
-        for (uint16_t checked = 0; checked < playlistCount; checked++)
-        {
-            if (_playlists.currentPlaylistIndex() != playlist ||
-                checked > 0)
+            if (hopTrack < 0)
             {
-                _playlists.loadPlaylist(playlist);
-            }
+                deadPlaylists++;
 
-            int32_t tracks = _playlists.trackCount();
-
-            if (startTrack >= tracks)
-                startTrack = tracks - 1;
-
-            for (int32_t track = startTrack; track >= 0; track--)
-            {
-                if (playTrack(track))
+                if (deadPlaylists >= playlistCount)
+                {
+                    reportNoPlayableTracks();
                     return;
+                }
 
-                showTrackUnavailable();
+                uint16_t prev = _playlists.currentPlaylistIndex();
+
+                if (prev == 0)
+                    prev = playlistCount - 1;
+                else
+                    prev--;
+
+                _playlists.loadPlaylist(prev);
+                hopCount = _playlists.trackCount();
+                hopTrack = static_cast<int32_t>(hopCount) - 1;
+                continue;
             }
 
-            playlist--;
-
-            if (playlist < 0)
-                playlist = playlistCount - 1;
-
-            startTrack = -1;
-        }
-
-        // Full circle: try the tail of the starting playlist (the tracks
-        // above the one we came from) before giving up.
-        _playlists.loadPlaylist(firstPlaylist);
-
-        const int32_t tracks = _playlists.trackCount();
-
-        for (int32_t track = tracks - 1;
-             track > static_cast<int32_t>(_currentTrack);
-             track--)
-        {
-            if (playTrack(track))
+            if (playTrack(hopTrack))
                 return;
 
             showTrackUnavailable();
+
+            --hopTrack;
         }
-
-        _display.showError(
-            "PLAYLIST",
-            "No playable tracks");
-
-        _audio.stop();
-        _display.setState(PlayerState::Stopped);
-        _display.invalidate();
-        return;
     }
 
     const uint16_t count = _playlists.trackCount();
@@ -513,13 +430,7 @@ void MusicPlayer::playPrevious()
         attempts++;
     }
 
-    _display.showError(
-        "PLAYLIST",
-        "No playable tracks");
-
-    _audio.stop();
-    _display.setState(PlayerState::Stopped);
-    _display.invalidate();
+    reportNoPlayableTracks();
 }
 
 void MusicPlayer::showTrackUnavailable()
@@ -535,6 +446,22 @@ void MusicPlayer::showTrackUnavailable()
         "Track unavailable",
         "Skipping...",
         pl ? pl->name : "");
+}
+
+void MusicPlayer::stopPlaybackUI()
+{
+    _audio.stop();
+    _display.setState(PlayerState::Stopped);
+    _display.invalidate();
+}
+
+void MusicPlayer::reportNoPlayableTracks()
+{
+    _display.showError(
+        "PLAYLIST",
+        "No playable tracks");
+
+    stopPlaybackUI();
 }
 
 void MusicPlayer::cycleRepeatMode()
