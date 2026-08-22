@@ -8,6 +8,7 @@
 #include <Adafruit_ST7789.h>
 
 #include "Globals.h"
+#include "CoverArt.h"
 #include "TextScroller.h"
 
 class DisplayManager
@@ -36,6 +37,10 @@ public:
     void setTitle(const char* title);
     void setArtist(const char* artist);
     void setPlaylist(const char* playlist);
+
+    // Shows the given cover inside the album frame; nullptr restores the
+    // "NO COVER" placeholder. The pointed canvas must stay valid.
+    void setCover(const GFXcanvas16* cover);
 
     void setVolume(uint8_t volume);
 
@@ -89,6 +94,8 @@ private:
 
     Adafruit_ST7789 _display;
     GFXcanvas16 _textCanvas;
+    const GFXcanvas16* _cover = nullptr;
+    bool _coverDirty = false;
 
     char _title[MAX_TITLE_LENGTH];
     char _artist[MAX_ARTIST_LENGTH];

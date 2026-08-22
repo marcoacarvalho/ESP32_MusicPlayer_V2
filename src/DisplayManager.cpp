@@ -298,6 +298,16 @@ void DisplayManager::redraw()
             beginPlayerScreen();
         }
     }
+
+    // The album frame is only repainted when the cover changed; the rest
+    // of the screen is refreshed around it.
+    if (_coverDirty)
+    {
+        _coverDirty = false;
+
+        drawAlbumFrame();
+    }
+
     drawMetadata();
     drawProgress();
     drawStatus();
@@ -311,6 +321,25 @@ void DisplayManager::drawAlbumFrame()
         ART_W,
         ART_H,
         FRAME);
+
+    if (_cover)
+    {
+        _display.drawRGBBitmap(
+            ART_X + 1,
+            ART_Y + 1,
+            _cover->getBuffer(),
+            CoverArt::WIDTH,
+            CoverArt::HEIGHT);
+
+        return;
+    }
+
+    _display.fillRect(
+        ART_X + 1,
+        ART_Y + 1,
+        CoverArt::WIDTH,
+        CoverArt::HEIGHT,
+        BG);
 
     drawCenteredText(
         ART_X,
@@ -650,6 +679,17 @@ void DisplayManager::setState(PlayerState state)
     invalidate();
 }
 
+void DisplayManager::setCover(const GFXcanvas16* cover)
+{
+    if (_cover == cover)
+        return;
+
+    _cover = cover;
+    _coverDirty = true;
+
+    invalidate();
+}
+
 void DisplayManager::setRepeatMode(RepeatMode mode)
 {
     if (_repeatMode == mode)
@@ -708,6 +748,7 @@ void DisplayManager::formatTime(
 void DisplayManager::beginPlayerScreen()
 {
     s_barFill = 0;
+    _coverDirty = false;
 
     _display.fillScreen(BG);
 

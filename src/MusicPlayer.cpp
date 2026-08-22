@@ -222,6 +222,11 @@ bool MusicPlayer::playTrack(uint16_t index)
         _display.setPlaylist(pl->name);
     }
 
+    // Extract embedded cover art. Runs before the first audio feed, so it
+    // only delays the start of playback (no mid-track glitch).
+    _display.setCover(
+        _cover.load(path) ? &_cover.canvas() : nullptr);
+
     _display.invalidate();
 
     return true;

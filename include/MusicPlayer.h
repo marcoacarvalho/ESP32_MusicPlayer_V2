@@ -5,6 +5,7 @@
 
 #include "AudioPlayer.h"
 #include "ButtonManager.h"
+#include "CoverArt.h"
 #include "DisplayManager.h"
 #include "Globals.h"
 #include "PlaylistManager.h"
@@ -51,6 +52,7 @@ private:
     void syncDisplay();
 
     AudioPlayer _audio;
+    CoverArt _cover;
     PlaylistManager _playlists;
     DisplayManager _display;
     ButtonManager _buttons;
