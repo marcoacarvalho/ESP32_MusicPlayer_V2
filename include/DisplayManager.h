@@ -83,7 +83,8 @@ private:
 
     void formatTime(
         uint32_t seconds,
-        char* buffer);
+        char* buffer,
+        size_t size);
 
 
     Adafruit_ST7789 _display;

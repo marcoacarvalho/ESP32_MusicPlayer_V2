@@ -70,6 +70,7 @@ private:
 // -----------------------------------------------------------------------------
 
 void audio_info(const char* info);
+void audio_id3data(const char* info);
 void audio_showstreamtitle(const char* info);
 void audio_showstreamartist(const char* info);
 void audio_eof_mp3(const char* info);

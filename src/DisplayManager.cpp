@@ -35,6 +35,11 @@ namespace
     constexpr int STATUS_Y = 160;
 
     constexpr int META_W = SCREEN_W - INFO_X;
+
+    // Redraw state that must survive across frames but reset on screen
+    // transitions (boot splash / player screen repaint).
+    uint8_t s_bootProgress = 0;
+    uint16_t s_barFill = 0;
 }
 
 DisplayManager::DisplayManager() :
@@ -81,6 +86,8 @@ bool DisplayManager::begin()
     _titleScroller.begin(META_W);
     _artistScroller.begin(META_W);
 
+    s_barFill = 0;
+
     _display.drawRect(
         BAR_X,
         BAR_Y,
@@ -96,6 +103,7 @@ bool DisplayManager::begin()
 void DisplayManager::showSplash()
 {
     _errorScreen = false;
+    s_bootProgress = 0;
 
     _display.fillScreen(BG);
 
@@ -132,10 +140,8 @@ void DisplayManager::showSplash()
 
 void DisplayManager::showBootMessage(const char* msg)
 {
-    static uint8_t progress = 0;
-
-    if(progress < 100)
-        progress += 20;
+    if(s_bootProgress < 100)
+        s_bootProgress += 20;
 
     _display.fillRect(
         20,
@@ -153,7 +159,7 @@ void DisplayManager::showBootMessage(const char* msg)
     _display.fillRect(
         20,
         147,
-        progress * 280 / 100,
+        s_bootProgress * 280 / 100,
         6,
         BAR);
 }
@@ -350,8 +356,6 @@ void DisplayManager::drawMetadata()
 
 void DisplayManager::drawProgress()
 {
-    static uint16_t lastFill = 0;
-
     constexpr uint16_t MAX_FILL = BAR_W - 2;
     uint16_t fill = 0;
 
@@ -365,26 +369,26 @@ void DisplayManager::drawProgress()
     if (fill > MAX_FILL)
         fill = MAX_FILL;
 
-    if (fill > lastFill)
+    if (fill > s_barFill)
     {
         _display.fillRect(
-            BAR_X + 1 + lastFill,
+            BAR_X + 1 + s_barFill,
             BAR_Y + 1,
-            fill - lastFill,
+            fill - s_barFill,
             BAR_H - 2,
             BAR);
     }
-    else if (fill < lastFill)
+    else if (fill < s_barFill)
     {
         _display.fillRect(
             BAR_X + 1 + fill,
             BAR_Y + 1,
-            lastFill - fill,
+            s_barFill - fill,
             BAR_H - 2,
             BG);
     }
 
-    lastFill = fill;
+    s_barFill = fill;
 
     _display.fillRect(
         0,
@@ -398,11 +402,13 @@ void DisplayManager::drawProgress()
 
     formatTime(
         _currentTime,
-        left);
+        left,
+        sizeof(left));
 
     formatTime(
         _totalTime,
-        right);
+        right,
+        sizeof(right));
 
     _display.setTextSize(1);
     _display.setTextColor(FG);
@@ -512,7 +518,7 @@ void DisplayManager::drawTextLine(int16_t y,
     if (scroller.isScrolling())
     {
         const int16_t repeatX =
-            static_cast<int16_t>(textWidth(text, size) + 24) -
+            static_cast<int16_t>(textWidth(text, size) + TextScroller::GAP_PIXELS) -
             scroller.offset();
 
         _textCanvas.setCursor(repeatX, 0);
@@ -688,10 +694,12 @@ void DisplayManager::drawCenteredText(
 
 void DisplayManager::formatTime(
     uint32_t seconds,
-    char* buffer)
+    char* buffer,
+    size_t size)
 {
-    sprintf(
+    snprintf(
         buffer,
+        size,
         "%02lu:%02lu",
         (unsigned long)(seconds / 60),
         (unsigned long)(seconds % 60));
@@ -699,6 +707,8 @@ void DisplayManager::formatTime(
 
 void DisplayManager::beginPlayerScreen()
 {
+    s_barFill = 0;
+
     _display.fillScreen(BG);
 
     drawAlbumFrame();

@@ -6,6 +6,10 @@
 class TextScroller
 {
 public:
+    // Pixels of blank space between repeats while scrolling. Must match
+    // the repeat spacing used by the renderer (DisplayManager::drawTextLine).
+    static constexpr uint8_t GAP_PIXELS = 24;
+
     TextScroller();
 
     void begin(uint16_t visiblePixels);
@@ -24,7 +28,6 @@ private:
     static constexpr uint16_t START_DELAY_MS = 1000;
     static constexpr uint16_t STEP_INTERVAL_MS = 40;
     static constexpr uint8_t STEP_PIXELS = 1;
-    static constexpr uint8_t GAP_PIXELS = 24;
 
     char _text[129];
 

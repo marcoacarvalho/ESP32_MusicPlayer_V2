@@ -59,10 +59,16 @@ void AudioPlayer::pcmCallback(int16_t sample[2])
 
 void AudioPlayer::update()
 {
-    static uint32_t last = 0;
-
-
     _audio.loop();
+
+    // Decoder errors make the library stop internally without firing
+    // the EOF callback; surface that as end-of-track so playback
+    // continues with the next file instead of getting stuck.
+    if (_state == PlayerState::Playing && !_audio.isRunning())
+    {
+        _state = PlayerState::Stopped;
+        _eof = true;
+    }
 }
 
 bool AudioPlayer::play(const char* path)

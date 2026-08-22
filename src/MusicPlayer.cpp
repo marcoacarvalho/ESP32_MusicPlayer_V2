@@ -1,6 +1,17 @@
 #include "MusicPlayer.h"
 #include "Utils.h"
 
+namespace
+{
+    // A track that dies sooner than this is treated as broken and is
+    // not auto-repeated (RepeatMode::One), preventing endless retries.
+    constexpr uint32_t MIN_REPEAT_ONE_PLAYTIME_MS = 1000;
+
+    // Settings changed by button input are written to NVS only after
+    // this quiet period, so holding a volume key does not hammer flash.
+    constexpr uint32_t SETTINGS_FLUSH_DELAY_MS = 2000;
+}
+
 MusicPlayer::MusicPlayer()
     : _currentTrack(0)
 {
@@ -75,10 +86,6 @@ bool MusicPlayer::begin()
 
     _settings.load();
 
-    _settings.setRepeatMode(RepeatMode::All);
-    _settings.save();
-    
-
     _audio.setVolume(_settings.volume());
 
     //--------------------------------------------------------------------------
@@ -150,9 +157,16 @@ void MusicPlayer::update()
     if (_nextTrackPending)
     {
         _nextTrackPending = false;
-        playNext();
+        playNext(true);
     }
-    
+
+    // Flush deferred settings once the value has been stable for a while.
+    if (_settingsDirty &&
+        millis() - _settingsDirtyAt >= SETTINGS_FLUSH_DELAY_MS)
+    {
+        _settingsDirty = false;
+        _settings.save();
+    }
 }
 
 bool MusicPlayer::playTrack(uint16_t index)
@@ -187,13 +201,13 @@ bool MusicPlayer::playTrack(uint16_t index)
 
     Serial.println("OK");
 
-    _display.clearTemporaryMessage();
-
     _currentTrack = index;
+    _trackStartedAt = millis();
 
     _settings.setTrackIndex(_currentTrack);
     _settings.setPlaylistIndex(_playlists.currentPlaylistIndex());
     _settings.save();
+    _settingsDirty = false;
 
     _display.setState(PlayerState::Playing);
 
@@ -213,9 +227,24 @@ bool MusicPlayer::playTrack(uint16_t index)
     return true;
 }
 
-void MusicPlayer::playNext()
+void MusicPlayer::playNext(bool endOfTrack)
 {
     const RepeatMode mode = _settings.repeatMode();
+
+    // RepeatMode::One: a track that finished replays itself.
+    // Manual skips still advance normally. Tracks that died almost
+    // immediately are treated as broken and skipped instead.
+    if (endOfTrack && mode == RepeatMode::One &&
+        _playlists.trackCount() > 0 &&
+        millis() - _trackStartedAt >= MIN_REPEAT_ONE_PLAYTIME_MS)
+    {
+        if (playTrack(_currentTrack))
+            return;
+
+        showTrackUnavailable();
+        // The repeated track can no longer be played; fall through and
+        // scan forward instead of getting stuck retrying it.
+    }
 
     if (mode == RepeatMode::All)
     {
@@ -320,6 +349,12 @@ void MusicPlayer::playNext()
             switch (mode)
             {
                 case RepeatMode::None:
+                case RepeatMode::One:
+                default:
+                    // RepeatMode::One never auto-advances past its track;
+                    // reaching here means a manual skip past the last track
+                    // (or the repeated track became unplayable).
+                    // (RepeatMode::All is handled above and cannot occur.)
                     _audio.stop();
                     _display.setState(PlayerState::Stopped);
                     _display.invalidate();
@@ -327,35 +362,6 @@ void MusicPlayer::playNext()
 
                 case RepeatMode::Playlist:
                     nextTrack = 0;
-                    break;
-
-                case RepeatMode::All:
-                {
-                    uint16_t nextPlaylist =
-                        _playlists.currentPlaylistIndex() + 1;
-
-                    if (nextPlaylist >= _playlists.playlistCount())
-                        nextPlaylist = 0;
-
-                    if (!_playlists.loadPlaylist(nextPlaylist))
-                    {
-                        _audio.stop();
-                        _display.setState(PlayerState::Stopped);
-                        _display.invalidate();
-                        return;
-                    }
-
-                    _settings.setPlaylistIndex(nextPlaylist);
-                    _settings.save();
-
-                    nextTrack = 0;
-                    attempts = 0;
-
-                    continue;
-                }
-
-                case RepeatMode::One:
-                    nextTrack = _currentTrack;
                     break;
             }
         }
@@ -380,16 +386,140 @@ void MusicPlayer::playNext()
 
 void MusicPlayer::playPrevious()
 {
-    if (_playlists.trackCount() == 0) return;
+    const RepeatMode mode = _settings.repeatMode();
 
-    if (_currentTrack > 0)
+    if (mode == RepeatMode::All)
     {
-        playTrack(_currentTrack - 1);
+        const uint16_t playlistCount = _playlists.playlistCount();
+
+        if (playlistCount == 0)
+        {
+            _display.showError(
+                "PLAYLIST",
+                "No playable tracks");
+
+            _audio.stop();
+            _display.setState(PlayerState::Stopped);
+            _display.invalidate();
+            return;
+        }
+
+        // Walk backwards through the current playlist, then through the
+        // previous playlists, wrapping from the first to the last one.
+        int32_t playlist = _playlists.currentPlaylistIndex();
+        int32_t startTrack = static_cast<int32_t>(_currentTrack) - 1;
+
+        const int32_t firstPlaylist = playlist;
+
+        if (startTrack < 0)
+        {
+            playlist--;
+
+            if (playlist < 0)
+                playlist = playlistCount - 1;
+
+            startTrack = -1;   // begin visited playlists at their last track
+        }
+
+        for (uint16_t checked = 0; checked < playlistCount; checked++)
+        {
+            if (_playlists.currentPlaylistIndex() != playlist ||
+                checked > 0)
+            {
+                _playlists.loadPlaylist(playlist);
+            }
+
+            int32_t tracks = _playlists.trackCount();
+
+            if (startTrack >= tracks)
+                startTrack = tracks - 1;
+
+            for (int32_t track = startTrack; track >= 0; track--)
+            {
+                if (playTrack(track))
+                    return;
+
+                showTrackUnavailable();
+            }
+
+            playlist--;
+
+            if (playlist < 0)
+                playlist = playlistCount - 1;
+
+            startTrack = -1;
+        }
+
+        // Full circle: try the tail of the starting playlist (the tracks
+        // above the one we came from) before giving up.
+        _playlists.loadPlaylist(firstPlaylist);
+
+        const int32_t tracks = _playlists.trackCount();
+
+        for (int32_t track = tracks - 1;
+             track > static_cast<int32_t>(_currentTrack);
+             track--)
+        {
+            if (playTrack(track))
+                return;
+
+            showTrackUnavailable();
+        }
+
+        _display.showError(
+            "PLAYLIST",
+            "No playable tracks");
+
+        _audio.stop();
+        _display.setState(PlayerState::Stopped);
+        _display.invalidate();
+        return;
     }
-    else
+
+    const uint16_t count = _playlists.trackCount();
+
+    if (count == 0)
+        return;
+
+    int32_t prevTrack = static_cast<int32_t>(_currentTrack) - 1;
+    uint16_t attempts = 0;
+
+    while (attempts < count)
     {
-        playTrack(0);
+        // Start of playlist
+        if (prevTrack < 0)
+        {
+            switch (mode)
+            {
+                case RepeatMode::None:
+                case RepeatMode::One:
+                default:
+                    // Previous at the first track restarts it.
+                    playTrack(_currentTrack);
+                    return;
+
+                case RepeatMode::Playlist:
+                    prevTrack = count - 1;
+                    break;
+            }
+        }
+
+        if (playTrack(prevTrack))
+            return;
+
+        showTrackUnavailable();
+
+        prevTrack--;
+        attempts++;
     }
+
+    _display.showError(
+        "PLAYLIST",
+        "No playable tracks");
+
+    _audio.stop();
+    _display.setState(PlayerState::Stopped);
+    _display.invalidate();
 }
 
 void MusicPlayer::showTrackUnavailable()
@@ -398,12 +528,68 @@ void MusicPlayer::showTrackUnavailable()
         _playlists.playlist(
             _playlists.currentPlaylistIndex());
 
+    // Non-blocking: the overlay auto-expires via DisplayManager while
+    // the scan continues immediately. If the scan lands on a playable
+    // track the notice stays visible until its timeout elapses.
     _display.showTemporaryMessage(
         "Track unavailable",
         "Skipping...",
         pl ? pl->name : "");
-    _display.update();
-    delay(500);
+}
+
+void MusicPlayer::cycleRepeatMode()
+{
+    switch (_settings.repeatMode())
+    {
+        case RepeatMode::None:
+            _settings.setRepeatMode(RepeatMode::One);
+            break;
+
+        case RepeatMode::One:
+            _settings.setRepeatMode(RepeatMode::Playlist);
+            break;
+
+        case RepeatMode::Playlist:
+            _settings.setRepeatMode(RepeatMode::All);
+            break;
+
+        case RepeatMode::All:
+            _settings.setRepeatMode(RepeatMode::None);
+            break;
+    }
+
+    _settings.save();
+    _settingsDirty = false;
+
+    const char* name;
+
+    switch (_settings.repeatMode())
+    {
+        case RepeatMode::None:
+            name = "OFF";
+            break;
+
+        case RepeatMode::One:
+            name = "ONE";
+            break;
+
+        case RepeatMode::Playlist:
+            name = "PLAYLIST";
+            break;
+
+        case RepeatMode::All:
+            name = "ALL";
+            break;
+    }
+
+    _display.setRepeatMode(_settings.repeatMode());
+    _display.showTemporaryMessage("Repeat mode", name, 1200);
+}
+
+void MusicPlayer::markSettingsDirty()
+{
+    _settingsDirty = true;
+    _settingsDirtyAt = millis();
 }
 
 void MusicPlayer::handleButtons()
@@ -440,7 +626,7 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
             }
             else if (event.type == ButtonEvent::LongPress)
             {
-                playPrevious();
+                cycleRepeatMode();
             }
             break;
             
@@ -467,7 +653,7 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
                 uint8_t v = _audio.volume();
                 _audio.setVolume(v + 1);
                 _settings.setVolume(_audio.volume());
-                _settings.save();
+                markSettingsDirty();
                 _display.setVolume(_audio.volume());
                 _display.invalidate();
             }
@@ -482,7 +668,7 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
                 {
                     _audio.setVolume(v - 1);
                     _settings.setVolume(_audio.volume());
-                    _settings.save();
+                    markSettingsDirty();
                     _display.setVolume(_audio.volume());
                     _display.invalidate();
                 }

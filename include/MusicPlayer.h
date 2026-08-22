@@ -24,11 +24,22 @@ private:
 
     bool _nextTrackPending = false;
 
-    void playNext();
+    uint32_t _trackStartedAt = 0;
+
+    bool _settingsDirty = false;
+    uint32_t _settingsDirtyAt = 0;
+
+    // endOfTrack=true when advancing because playback finished,
+    // false for manual skips (button presses).
+    void playNext(bool endOfTrack = false);
 
     void playPrevious();
 
     void showTrackUnavailable();
+
+    void cycleRepeatMode();
+
+    void markSettingsDirty();
 
     void handleButtons();
 
