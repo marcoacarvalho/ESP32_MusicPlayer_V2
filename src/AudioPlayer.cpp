@@ -90,6 +90,17 @@ bool AudioPlayer::play(const char* path)
 
     if (!_audio.connecttoFS(SD, path))
     {
+        // Distinguish "FatFS cannot see the file" from a decode failure.
+        File probe = SD.open(path, FILE_READ);
+
+        Serial.printf("[Play] connecttoFS failed: %s (exists=%d open=%d)\n",
+                      path,
+                      SD.exists(path) ? 1 : 0,
+                      probe ? 1 : 0);
+
+        if (probe)
+            probe.close();
+
         _state = PlayerState::Stopped;
         return false;
     }
