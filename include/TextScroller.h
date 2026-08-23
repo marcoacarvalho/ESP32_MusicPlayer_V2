@@ -8,7 +8,9 @@ class TextScroller
 public:
     // Pixels of blank space between repeats while scrolling. Must match
     // the repeat spacing used by the renderer (DisplayManager::drawTextLine).
-    static constexpr uint8_t GAP_PIXELS = 24;
+    // Sized for size-2 text (12 px/glyph) so the repeat copy reads as a
+    // clear restart instead of crowding the tail of the first pass.
+    static constexpr uint8_t GAP_PIXELS = 60;
 
     TextScroller();
 

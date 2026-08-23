@@ -100,6 +100,8 @@ bool DisplayManager::begin()
 
     _titleScroller.begin(META_W);
     _artistScroller.begin(META_W);
+    _albumScroller.begin(META_W);
+    _playlistScroller.begin(META_W);
 
     s_barFill = 0;
 
@@ -238,6 +240,8 @@ void DisplayManager::update()
 
     bool titleScrolled = false;
     bool artistScrolled = false;
+    bool albumScrolled = false;
+    bool playlistScrolled = false;
 
     if (_tempMessageUntil == 0)
     {
@@ -253,6 +257,20 @@ void DisplayManager::update()
             const int16_t previousOffset = _artistScroller.offset();
             _artistScroller.update();
             artistScrolled = (_artistScroller.offset() != previousOffset);
+        }
+
+        if (_albumScroller.isScrolling())
+        {
+            const int16_t previousOffset = _albumScroller.offset();
+            _albumScroller.update();
+            albumScrolled = (_albumScroller.offset() != previousOffset);
+        }
+
+        if (_playlistScroller.isScrolling())
+        {
+            const int16_t previousOffset = _playlistScroller.offset();
+            _playlistScroller.update();
+            playlistScrolled = (_playlistScroller.offset() != previousOffset);
         }
     }
 
@@ -276,6 +294,26 @@ void DisplayManager::update()
                 2,
                 FG,
                 _artistScroller);
+        }
+
+        if (albumScrolled)
+        {
+            drawTextLine(
+                ALBUM_Y,
+                _album,
+                1,
+                FG,
+                _albumScroller);
+        }
+
+        if (playlistScrolled)
+        {
+            drawTextLine(
+                PLAYLIST_Y,
+                _playlist,
+                1,
+                ST77XX_YELLOW,
+                _playlistScroller);
         }
 
         return;
@@ -546,38 +584,20 @@ void DisplayManager::drawMetadata()
         _artistScroller);
 
     // Album
-    _display.fillRect(
-        INFO_X,
+    drawTextLine(
         ALBUM_Y,
-        META_W,
-        12,
-        BG);
-
-    _display.setTextColor(FG);
-    _display.setTextSize(1);
-
-    _display.setCursor(
-        INFO_X,
-        ALBUM_Y);
-
-    _display.print(_album);
+        _album,
+        1,
+        FG,
+        _albumScroller);
 
     // Playlist
-    _display.fillRect(
-        INFO_X,
+    drawTextLine(
         PLAYLIST_Y,
-        META_W,
-        12,
-        BG);
-
-    _display.setTextColor(ST77XX_YELLOW);
-    _display.setTextSize(1);
-
-    _display.setCursor(
-        INFO_X,
-        PLAYLIST_Y);
-
-    _display.print(_playlist);
+        _playlist,
+        1,
+        ST77XX_YELLOW,
+        _playlistScroller);
 
     // Codec badge and quality summary
     _display.fillRect(
@@ -604,6 +624,8 @@ void DisplayManager::drawMetadata()
     constexpr int BADGE_BASELINE = BADGE_H - 4;
 
     _display.setFont(&FreeSansBold9pt7b);
+    // Custom fonts render scaled by the current text size; force 1x.
+    _display.setTextSize(1);
     _display.setTextColor(badgeColor);
 
     int16_t gx = 0;
@@ -632,6 +654,7 @@ void DisplayManager::drawMetadata()
     if (_quality[0])
     {
         _display.setFont(&FreeSans9pt7b);
+        _display.setTextSize(1);
         _display.setTextColor(FG);
 
         _display.setCursor(
@@ -817,12 +840,17 @@ void DisplayManager::drawTextLine(int16_t y,
         _textCanvas.print(text);
     }
 
+    // Strip height covers the glyph cell plus a little padding. Keeping
+    // it tight matters for size-1 lines: an oversized playlist strip
+    // would paint over the codec badge area below it on partial updates.
+    const int16_t stripH = static_cast<int16_t>(8 * size + 6);
+
     _display.drawRGBBitmap(
         INFO_X,
         y,
         _textCanvas.getBuffer(),
         META_W,
-        22);
+        stripH);
 }
 
 uint16_t DisplayManager::textWidth(const char* text,
@@ -831,12 +859,19 @@ uint16_t DisplayManager::textWidth(const char* text,
     if (!text)
         text = "";
 
-    _display.setTextSize(size);
-
     int16_t x1;
     int16_t y1;
     uint16_t w;
     uint16_t h;
+
+    // Measure without wrapping: the panel is 320 px wide, so at text
+    // size 2 anything past ~26 characters would fold onto a second line
+    // mid-measurement and report a shrunken width, while the marquee
+    // canvas renders such text unwrapped/clipped. That divergence made
+    // the scroll repeat overlap the tail of long titles/artists.
+    // Wrapping stays off afterwards; this UI has no multi-line prints.
+    _display.setTextWrap(false);
+    _display.setTextSize(size);
 
     _display.getTextBounds(
         text,
@@ -846,6 +881,8 @@ uint16_t DisplayManager::textWidth(const char* text,
         &y1,
         &w,
         &h);
+
+    _display.setTextSize(1);
 
     return w;
 }
@@ -902,6 +939,8 @@ void DisplayManager::setAlbum(const char* album)
         sizeof(_album) - 1);
     _album[sizeof(_album) - 1] = '\0';
 
+    _albumScroller.setText(_album, textWidth(_album, 1));
+
     invalidate();
 }
 
@@ -950,6 +989,8 @@ void DisplayManager::setPlaylist(const char* playlist)
 
     _playlist[sizeof(_playlist) - 1] = '\0';
 
+    _playlistScroller.setText(_playlist, textWidth(_playlist, 1));
+
     invalidate();
 }
 
@@ -993,9 +1034,9 @@ void DisplayManager::setState(PlayerState state)
 
 void DisplayManager::setCover(const GFXcanvas16* cover)
 {
-    if (_cover == cover)
-        return;
-
+    // The canvas pointer is stable across tracks (MusicPlayer reuses one
+    // buffer), so its identity says nothing about the content; always
+    // treat an update as a new picture.
     _cover = cover;
     _coverDirty = true;
 

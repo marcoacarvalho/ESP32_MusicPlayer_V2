@@ -143,6 +143,8 @@ private:
 
     TextScroller _titleScroller;
     TextScroller _artistScroller;
+    TextScroller _albumScroller;
+    TextScroller _playlistScroller;
 
     uint8_t _volume;
 
