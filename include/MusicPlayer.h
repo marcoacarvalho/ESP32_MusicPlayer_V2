@@ -8,6 +8,7 @@
 #include "CoverArt.h"
 #include "DisplayManager.h"
 #include "Globals.h"
+#include "MetaData.h"
 #include "PlaylistManager.h"
 #include "SettingsManager.h"
 
@@ -84,6 +85,10 @@ private:
 
     AudioPlayer _audio;
     CoverArt _cover;
+
+    // FLAC Vorbis-comment tag extractor (the audio lib no longer
+    // parses that block itself).
+    MetaData _metadata;
     PlaylistManager _playlists;
     DisplayManager _display;
     ButtonManager _buttons;

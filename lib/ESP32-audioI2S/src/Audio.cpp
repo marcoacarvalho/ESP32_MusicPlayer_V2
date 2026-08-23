@@ -1430,34 +1430,8 @@ int Audio::read_FLAC_Header(uint8_t *data, size_t len) {
         return 0;
     }
     // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
-    if(m_controlCounter == FLAC_VORBIS) { /* VORBIS COMMENT */                          // field names
-        const char* fn[] = {
-            "TITLE",
-            "VERSION",
-            "ALBUM",
-            "TRACKNUMBER",
-            "ARTIST",
-            "PERFORMER",
-            "GENRE",
-            "REPLAYGAIN_TRACK_GAIN",
-            "REPLAYGAIN_TRACK_PEAK",
-            "REPLAYGAIN_ALBUM_GAIN",
-            "REPLAYGAIN_ALBUM_PEAK"
-        };
-        int offset;
+    if(m_controlCounter == FLAC_VORBIS) { /* VORBIS COMMENT */
         size_t l = bigEndian(data, 3);
-
-        for (size_t i = 0; i < sizeof(fn) / sizeof(fn[0]); i++){
-            offset = specialIndexOf(data, fn[i], len);
-            if(offset >= 0){
-                sprintf(chbuf, "%s: %s", fn[i], data + offset + strlen(fn[i]) + 1);
-                chbuf[strlen(chbuf) - 1] = 0;
-                for(int i=0; i<strlen(chbuf);i++){
-                    if(chbuf[i] == 255) chbuf[i] = 0;
-                }
-                if(audio_id3data) audio_id3data(chbuf);
-            }
-        }
         m_controlCounter = FLAC_MBH;
         retvalue = l + 3;
         headerSize += retvalue;

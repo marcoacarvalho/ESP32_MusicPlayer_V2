@@ -203,6 +203,25 @@ bool MusicPlayer::playTrack(uint16_t index)
     _currentTrack = index;
     _trackStartedAt = millis();
 
+    // FLAC tags: the audio library no longer parses Vorbis comments,
+    // so pull them straight from the file before pushing to the UI.
+    FlacTags tags;
+
+    if (_metadata.extract(path, tags))
+    {
+        if (tags.title[0])
+            _audio.onTitle(tags.title);
+
+        if (tags.artist[0])
+            _audio.onArtist(tags.artist);
+
+        if (tags.album[0])
+            _audio.onAlbum(tags.album);
+
+        if (tags.hasReplayGain)
+            _audio.setReplayGainDb(tags.replayGainDb);
+    }
+
     _settings.setTrackIndex(_currentTrack);
     _settings.setPlaylistIndex(_playlists.currentPlaylistIndex());
     _settings.save();
@@ -213,10 +232,6 @@ bool MusicPlayer::playTrack(uint16_t index)
     _display.setTitle(_audio.title());
     _display.setArtist(_audio.artist());
     _display.setAlbum(_audio.album());
-
-    char quality[24];
-    _audio.qualityInfo(quality, sizeof(quality));
-    _display.setCodec(_audio.codec(), quality);
 
     const auto* pl = _playlists.playlist(
         _playlists.currentPlaylistIndex());
@@ -871,6 +886,13 @@ void MusicPlayer::syncDisplay()
     _display.setArtist(_audio.artist());
 
     _display.setAlbum(_audio.album());
+
+    // Re-pushed every loop so the codec row converges once the decoder
+    // reports the real sample rate / bit depth / bitrate (they are still
+    // unknown right after play() starts).
+    char quality[24];
+    _audio.qualityInfo(quality, sizeof(quality));
+    _display.setCodec(_audio.codec(), quality);
 
     const auto* pl =
         _playlists.playlist(
