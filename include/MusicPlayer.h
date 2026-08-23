@@ -41,6 +41,8 @@ private:
 
     void playPrevious();
 
+    bool scanRepeatAll(int direction);
+
     void showTrackUnavailable(const char* path);
 
     void stopPlaybackUI();

@@ -15,7 +15,7 @@ public:
     void end();
 
     void load();
-    void save();      // <-- not const
+    void save();
 
     void setVolume(uint8_t volume);
     uint8_t volume() const;

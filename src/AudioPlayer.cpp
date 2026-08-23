@@ -309,9 +309,6 @@ void audio_showstreamartist(const char* info)
 
 void audio_id3data(const char* info)
 {
-    Serial.print("ID3: ");
-    Serial.println(info);
-
     if (!AudioPlayer::instance() || !info)
         return;
 
@@ -336,8 +333,6 @@ void audio_id3data(const char* info)
     {
         float gain = atof(info + strlen(rg));
 
-        Serial.print("GAIN dB = ");
-        Serial.println(gain);
 
         AudioPlayer::instance()->setReplayGainDb(gain);
     }
@@ -355,6 +350,4 @@ void AudioPlayer::setReplayGainDb(float db)
 {
     _replayGain = powf(10.0f, db / 20.0f);
 
-    Serial.print("ReplayGain=");
-    Serial.println(_replayGain, 4);
 }

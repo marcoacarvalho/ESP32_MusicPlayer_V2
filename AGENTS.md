@@ -23,18 +23,31 @@ Removing any of them bricks boot or breaks PSRAM allocation used by the audio de
 
 ## Architecture
 
-`src/main.cpp` only constructs `MusicPlayer` and calls `begin()`/`update()`. All orchestration lives in `MusicPlayer` (`MusicPlayer.cpp`), which owns five subsystems:
+`src/main.cpp` only constructs `MusicPlayer` and calls `begin()`/`update()`. All orchestration lives in `MusicPlayer` (`MusicPlayer.cpp`), which owns these subsystems:
 
 - **AudioPlayer** — wraps the vendored `ESP32-audioI2S` lib (`lib/ESP32-audioI2S`, local copy, not a submodule). Playback from `SD`, pause/resume, volume 0–21.
-- **PlaylistManager** — mounts SD, scans `/playlists/*.m3u`, parses M3U.
-- **DisplayManager** — ST7789 UI, dirty-flag redraw, temporary message overlay.
-- **ButtonManager** — debounce + click/long-press/repeat events into a small event queue.
+- **PlaylistManager** — mounts SD, scans `/playlists/*.m3u`, parses M3U. The playlist table and the loaded playlist's normalized track paths are **PSRAM-allocated**; `loadPlaylist()` caches tracks once and `trackPath()` serves from that cache (no per-skip .m3u re-parsing).
+- **DisplayManager** — ST7789 UI, dirty-flag redraw (`_dirty` full / `_progressDirty` time strip / `_coverDirty` album frame), temporary message overlay. `_browserActive` makes the playlist browser a modal screen: player redraws and overlays are suppressed until it closes.
+- **ButtonManager** — debounce + click/long-press/repeat events into a small event queue. Auto-repeat is enabled **only** for Vol± (Next/Prev long-presses fire once).
+- **CoverArt** — extracts the embedded FLAC `PICTURE` metadata block (skipping any ID3v2 header before the `fLaC` magic), JPEG-decodes it with `JPEGDEC` into a PSRAM-backed RGB565 canvas. The `JPEGDEC` object must stay file-scope/static: its ~6KB internal buffers overflow the loopTask stack otherwise.
 - **SettingsManager** — persists volume/playlist/track/repeat mode via NVS `Preferences`.
+
+## Button map
+
+| Button | GPIO | Click | Long-press |
+|---|---|---|---|
+| Play | 18 | play/pause; restarts track if stopped | cycles repeat None → One → Playlist → All |
+| Next | 17 | next track | toggles two-pane playlist browser |
+| Prev | 16 | previous track | previous track (same as click) |
+| Vol+ | 15 | louder | auto-repeat louder |
+| Vol− | 14 | quieter | auto-repeat quieter |
+
+Browser controls: Vol± move the playlist pane (with repeat sweep), Next/Prev clicks move the track cursor, Play loads the highlighted playlist and plays its highlighted track, Next long-press exits.
 
 ## Hardware conventions
 
 - **All pins live in `include/Globals.h`.** Never hardcode GPIOs elsewhere. Full wiring table: `ESP32-S3_N16R8_Pinout.md`.
-- TFT and SD share one SPI bus (SCK=12, MOSI=11, MISO=13); each has its own CS.
+- TFT and SD share one SPI bus (SCK=12, MOSI=11, MISO=13); each has its own CS. TFT runs at 27MHz (`setSPISpeed`) because 40MHz caused pixel corruption while streaming from SD on the shared bus.
 - Display is initialized as 170×320 portrait then `setRotation(1)` → logical screen is **320×170 landscape**. All layout coordinates are hardcoded pixels in the anonymous namespace at the top of `DisplayManager.cpp`.
 
 ## Audio-library callback pattern
@@ -43,11 +56,11 @@ The audio lib calls weak global C functions (`audio_id3data`, `audio_showstreamt
 
 ## Known quirks
 
-- `PlaylistManager::nextTrack()`, `previousTrack()`, `currentTrackIndex()`, `setCurrentTrackIndex()` are declared in the header but **not implemented** — calling them is a linker error. Track navigation logic lives in `MusicPlayer::playNext()/playPrevious()` instead.
 - M3U track paths may be absolute, `/media/music`-prefixed, or relative (e.g. `../Artist/Album/x.flac`); `PlaylistManager::trackPath()` normalizes all of them to absolute SD paths.
-- `trackCount()` counts non-comment M3U lines once, but `trackPath()` re-opens and re-scans the .m3u on every call (no cached list).
-- Repeat mode is persisted in NVS and restored on boot; long-pressing Play cycles None → One → Playlist → All.
+- Repeat mode is persisted in NVS and restored on boot; long-pressing Play cycles None → One → Playlist → All. In **All** mode skipping is playlist-centric: dead tracks are skipped only within the current playlist, other playlists are entered at their boundary; when the scan circles back to the starting playlist it gets one extra full pass before giving up (`MusicPlayer::scanRepeatAll()`).
+- Auto-advance (EOF/boot restore) suppresses "Track unavailable" overlays via `_autoAdvancing`; manual skips keep them.
+- `RepeatMode::One` only auto-repeats a track that survived `MIN_REPEAT_ONE_PLAYTIME_MS`, so broken files are skipped instead of looped.
 
 ## Style
 
-Code comments in English; `platformio.ini` comments are Portuguese. Keep new comments in English.
+Code comments in English; keep all new comments in English.

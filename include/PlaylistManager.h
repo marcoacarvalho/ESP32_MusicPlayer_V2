@@ -46,20 +46,20 @@ public:
 
     uint16_t currentPlaylistIndex() const;
 
-    uint16_t currentTrackIndex() const;
-    void setCurrentTrackIndex(uint16_t index);
-
-    bool nextTrack(RepeatMode mode);
-    bool previousTrack(RepeatMode mode);
-
 private:
     bool addPlaylist(const char* path);
 
     void sortPlaylists();
 
-    PlaylistEntry _playlists[MAX_PLAYLISTS];
+    // PSRAM-allocated table of playlist metadata.
+    PlaylistEntry* _playlists;
 
     uint16_t _playlistCount;
+
+    // Normalized track paths of the loaded playlist (PSRAM), so playback
+    // and skipping never re-parse the .m3u file.
+    TrackEntry* _loadedTracks;
+
     uint16_t _trackCount;
 
     uint16_t _currentPlaylist;

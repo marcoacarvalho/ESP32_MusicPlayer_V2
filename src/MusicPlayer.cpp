@@ -178,10 +178,6 @@ void MusicPlayer::update()
 
 bool MusicPlayer::playTrack(uint16_t index)
 {
-    Serial.print("playTrack(");
-    Serial.print(index);
-    Serial.println(")");
-
     if (index >= _playlists.trackCount())
     {
         return false;
@@ -195,21 +191,14 @@ bool MusicPlayer::playTrack(uint16_t index)
         return false;
     }
 
-    Serial.println("calling _audio.play()");
-
-    Serial.print("Trying: ");
-    Serial.println(path);
-
     if (!_audio.play(path))
     {
-        Serial.println("FAILED");
+        Serial.printf("[Play] failed: %s\n", path);
 
         showTrackUnavailable(path);
 
         return false;
     }
-
-    Serial.println("OK");
 
     _currentTrack = index;
     _trackStartedAt = millis();
@@ -247,6 +236,70 @@ bool MusicPlayer::playTrack(uint16_t index)
     return true;
 }
 
+// RepeatMode::All scanning shared by playNext()/playPrevious().
+//
+// Playlist centric behavior: unplayable entries are skipped only within
+// the current playlist; other playlists are entered solely through the
+// end/start-of-playlist boundary, never by hunting files. Dead playlists
+// are hopped over. When the scan circles all the way back to the starting
+// playlist it gets one more full pass; only if that also yields nothing
+// does it give up and return false.
+bool MusicPlayer::scanRepeatAll(int direction)
+{
+    const uint16_t playlistCount = _playlists.playlistCount();
+
+    if (playlistCount == 0)
+        return false;
+
+    const uint16_t startPlaylist = _playlists.currentPlaylistIndex();
+    bool circledOnce = false;
+
+    uint16_t listIndex = startPlaylist;
+    int32_t listLength = _playlists.trackCount();
+
+    int32_t track = (direction > 0)
+        ? static_cast<int32_t>(_currentTrack) + 1
+        : static_cast<int32_t>(_currentTrack) - 1;
+
+    for (;;)
+    {
+        const bool atBoundary =
+            (direction > 0)
+                ? (track >= listLength)
+                : (track < 0);
+
+        if (atBoundary)
+        {
+            uint16_t nextList = listIndex;
+
+            if (direction > 0)
+                nextList = (listIndex + 1 < playlistCount) ? listIndex + 1 : 0;
+            else
+                nextList = (listIndex > 0) ? listIndex - 1 : playlistCount - 1;
+
+            if (nextList == startPlaylist)
+            {
+                if (circledOnce)
+                    return false;
+
+                circledOnce = true;
+            }
+
+            _playlists.loadPlaylist(nextList);
+            listIndex = nextList;
+            listLength = _playlists.trackCount();
+
+            track = (direction > 0) ? 0 : listLength - 1;
+            continue;
+        }
+
+        if (playTrack(static_cast<uint16_t>(track)))
+            return true;
+
+        track += direction;
+    }
+}
+
 void MusicPlayer::playNext(bool endOfTrack)
 {
     const RepeatMode mode = _settings.repeatMode();
@@ -272,49 +325,10 @@ void MusicPlayer::playNext(bool endOfTrack)
 
     if (mode == RepeatMode::All)
     {
-        // Playlist centric behavior: unplayable entries are skipped only
-        // within the current playlist. Other playlists are entered solely
-        // through the end-of-playlist boundary, never by hunting files.
-        uint16_t hopTrack = _currentTrack + 1;
-        uint16_t hopCount = _playlists.trackCount();
+        if (!scanRepeatAll(1))
+            reportNoPlayableTracks();
 
-        // Empty/dead playlists are hopped over. When the scan circles all
-        // the way back to the starting playlist it gets one more full
-        // pass; only if that also yields nothing does the player stop.
-        const uint16_t startPlaylist = _playlists.currentPlaylistIndex();
-        bool circledOnce = false;
-
-        for (;;)
-        {
-            if (hopTrack >= hopCount)
-            {
-                uint16_t next = _playlists.currentPlaylistIndex() + 1;
-
-                if (next >= playlistCount)
-                    next = 0;
-
-                if (next == startPlaylist)
-                {
-                    if (circledOnce)
-                    {
-                        reportNoPlayableTracks();
-                        return;
-                    }
-
-                    circledOnce = true;
-                }
-
-                _playlists.loadPlaylist(next);
-                hopCount = _playlists.trackCount();
-                hopTrack = 0;
-                continue;
-            }
-
-            if (playTrack(hopTrack))
-                return;
-
-            ++hopTrack;
-        }
+        return;
     }
 
     const uint16_t count = _playlists.trackCount();
@@ -369,50 +383,12 @@ void MusicPlayer::playPrevious()
 
     if (mode == RepeatMode::All)
     {
-        // Playlist centric behavior, mirrored: unplayable entries are
-        // skipped backwards within the current playlist. Other playlists
-        // are entered solely through the start-of-playlist boundary.
-        int32_t hopTrack = static_cast<int32_t>(_currentTrack) - 1;
-        uint16_t hopCount = _playlists.trackCount();
+        // Mirrors playNext(): hop over dead playlists backwards; one extra
+        // pass of the starting playlist after a full circle, then stop.
+        if (!scanRepeatAll(-1))
+            reportNoPlayableTracks();
 
-        // Mirrors playNext(): hop over dead playlists; one extra pass of
-        // the starting playlist after a full circle, then stop.
-        const uint16_t startPlaylist = _playlists.currentPlaylistIndex();
-        bool circledOnce = false;
-
-        for (;;)
-        {
-            if (hopTrack < 0)
-            {
-                uint16_t prev = _playlists.currentPlaylistIndex();
-
-                if (prev == 0)
-                    prev = playlistCount - 1;
-                else
-                    prev--;
-
-                if (prev == startPlaylist)
-                {
-                    if (circledOnce)
-                    {
-                        reportNoPlayableTracks();
-                        return;
-                    }
-
-                    circledOnce = true;
-                }
-
-                _playlists.loadPlaylist(prev);
-                hopCount = _playlists.trackCount();
-                hopTrack = static_cast<int32_t>(hopCount) - 1;
-                continue;
-            }
-
-            if (playTrack(hopTrack))
-                return;
-
-            --hopTrack;
-        }
+        return;
     }
 
     const uint16_t count = _playlists.trackCount();

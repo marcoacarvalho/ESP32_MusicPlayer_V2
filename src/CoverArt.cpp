@@ -125,14 +125,7 @@ bool CoverArt::load(const char* audioPath)
     uint32_t length = 0;
 
     if (!audioPath || !extractPicture(audioPath, offset, length))
-    {
-        Serial.println("[Cover] no embedded picture found");
         return false;
-    }
-
-    Serial.printf("[Cover] %u bytes at offset %u\n",
-                  static_cast<unsigned>(length),
-                  static_cast<unsigned>(offset));
 
     uint8_t* data = static_cast<uint8_t*>(
         heap_caps_malloc(length, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
@@ -166,8 +159,6 @@ bool CoverArt::load(const char* audioPath)
         const int w = s_jpeg.getWidth();
         const int h = s_jpeg.getHeight();
 
-        Serial.printf("[Cover] jpeg %dx%d\n", w, h);
-
         if (w > 0 && h > 0)
         {
             // Pick the least lossy hardware scale whose output is still
@@ -198,8 +189,6 @@ bool CoverArt::load(const char* audioPath)
     free(data);
 
     _valid = (decoded == 1);
-
-    Serial.printf("[Cover] decode %s\n", _valid ? "OK" : "FAILED");
 
     return _valid;
 }
@@ -269,6 +258,12 @@ bool CoverArt::extractPicture(const char* path,
         {
         bool last = false;
 
+        // Prefer a dedicated front cover (picture type 3); any other
+        // usable picture is kept as fallback.
+        bool haveFallback = false;
+        uint32_t fallbackOffset = 0;
+        uint32_t fallbackLength = 0;
+
         while (!last && f.available())
         {
             uint8_t header[4];
@@ -303,7 +298,7 @@ bool CoverArt::extractPicture(const char* path,
                        (static_cast<uint32_t>(b[2]) << 8) | b[3];
             };
 
-            /* const uint32_t picType = */ readU32();
+            const uint32_t picType = readU32();
 
             char mime[32] = {0};
             const uint32_t rawMimeLen = readU32();
@@ -340,11 +335,18 @@ bool CoverArt::extractPicture(const char* path,
 
             if (usable)
             {
-                // Prefer a dedicated front cover (type 3); keep any other
-                // picture as fallback.
-                dataOffset = imgOff;
-                dataLength = imgLen;
-                found = true;
+                if (picType == 3)
+                {
+                    dataOffset = imgOff;
+                    dataLength = imgLen;
+                    found = true;
+                }
+                else if (!haveFallback)
+                {
+                    fallbackOffset = imgOff;
+                    fallbackLength = imgLen;
+                    haveFallback = true;
+                }
             }
 
             if (found || last)
@@ -352,6 +354,13 @@ bool CoverArt::extractPicture(const char* path,
 
             if (!f.seek(imgOff + imgLen))
                 break;
+        }
+
+        if (!found && haveFallback)
+        {
+            dataOffset = fallbackOffset;
+            dataLength = fallbackLength;
+            found = true;
         }
         }
     }

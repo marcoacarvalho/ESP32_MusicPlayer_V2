@@ -54,9 +54,12 @@ namespace
 }
 
 PlaylistManager::PlaylistManager() :
+    _playlists(nullptr),
     _playlistCount(0),
+    _loadedTracks(nullptr),
     _trackCount(0),
-    _currentPlaylist(0)
+    _currentPlaylist(0),
+    _currentTrack(0)
 {
 }
 
@@ -73,6 +76,19 @@ bool PlaylistManager::begin()
 bool PlaylistManager::scanPlaylists()
 {
     _playlistCount = 0;
+
+    if (!_playlists)
+    {
+        // ~49KB of playlist metadata lives in PSRAM instead of internal RAM.
+        _playlists = static_cast<PlaylistEntry*>(
+            heap_caps_calloc(
+                MAX_PLAYLISTS,
+                sizeof(PlaylistEntry),
+                MALLOC_CAP_SPIRAM));
+
+        if (!_playlists)
+            return false;
+    }
 
     File dir = SD.open(PLAYLIST_DIRECTORY);
 
@@ -153,42 +169,17 @@ void PlaylistManager::sortPlaylists()
 
 bool PlaylistManager::loadPlaylist(uint16_t index)
 {
-    if (index >= _playlistCount)
+    if (index >= _playlistCount || !_playlists)
         return false;
 
     _currentPlaylist = index;
+
+    // Parse once and cache; trackPath() serves from this buffer.
+    free(_loadedTracks);
+    _loadedTracks = nullptr;
     _trackCount = 0;
 
-    File file = SD.open(_playlists[index].path);
-
-    if (!file)
-        return false;
-
-    char line[MAX_LINE_LENGTH];
-
-    while (file.available())
-    {
-        size_t len =
-            file.readBytesUntil(
-                '\n',
-                line,
-                sizeof(line) - 1);
-
-        line[len] = 0;
-
-        Utils::stripLineEnding(line);
-        Utils::trim(line);
-
-        if (line[0] == 0)
-            continue;
-
-        if (line[0] == '#')
-            continue;
-
-        ++_trackCount;
-    }
-
-    file.close();
+    _trackCount = readTrackList(index, &_loadedTracks);
 
     return (_trackCount > 0);
 }
@@ -197,75 +188,12 @@ bool PlaylistManager::trackPath(uint16_t wanted,
                                 char* path,
                                 size_t size) const
 {
-    if (wanted >= _trackCount)
+    if (wanted >= _trackCount || !_loadedTracks)
         return false;
 
-    File file = SD.open(
-        _playlists[_currentPlaylist].path);
+    Utils::safeCopy(path, _loadedTracks[wanted].path, size);
 
-    if (!file)
-        return false;
-
-    char line[MAX_LINE_LENGTH];
-
-    uint16_t current = 0;
-
-    while (file.available())
-    {
-        size_t len =
-            file.readBytesUntil(
-                '\n',
-                line,
-                sizeof(line) - 1);
-
-        line[len] = 0;
-
-        Utils::stripLineEnding(line);
-        Utils::trim(line);
-
-        if (line[0] == 0)
-            continue;
-
-        if (line[0] == '#')
-            continue;
-
-        if (current == wanted)
-        {
-            constexpr const char PREFIX[] = "/media/music";
-            constexpr size_t PREFIX_LEN = sizeof(PREFIX) - 1;
-
-            if (strncmp(line, PREFIX, PREFIX_LEN) == 0)
-            {
-                Utils::safeCopy(
-                    path,
-                    line + PREFIX_LEN,
-                    size);
-
-                if (path[0] == '\0')
-                {
-                    Utils::safeCopy(path, "/", size);
-                }
-            }
-            else
-            {
-                Utils::safeCopy(
-                    path,
-                    line,
-                    size);
-            }
-
-            normalizeMediaPath(path, size);
-
-            file.close();
-            return true;
-        }
-
-        ++current;
-    }
-
-    file.close();
-
-    return false;
+    return true;
 }
 
 uint16_t PlaylistManager::playlistCount() const
