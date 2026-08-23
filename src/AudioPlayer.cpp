@@ -248,23 +248,23 @@ void AudioPlayer::qualityInfo(char* out, size_t size)
 
 void AudioPlayer::onTitle(const char* title)
 {
-    Utils::safeCopy(_title,
-                    title ? title : "",
-                    sizeof(_title));
+    Utils::asciiSafe(_title,
+                     title ? title : "",
+                     sizeof(_title));
 }
 
 void AudioPlayer::onArtist(const char* artist)
 {
-    Utils::safeCopy(_artist,
-                    artist ? artist : "",
-                    sizeof(_artist));
+    Utils::asciiSafe(_artist,
+                     artist ? artist : "",
+                     sizeof(_artist));
 }
 
 void AudioPlayer::onAlbum(const char* album)
 {
-    Utils::safeCopy(_album,
-                    album ? album : "",
-                    sizeof(_album));
+    Utils::asciiSafe(_album,
+                     album ? album : "",
+                     sizeof(_album));
 }
 
 void AudioPlayer::onEof()

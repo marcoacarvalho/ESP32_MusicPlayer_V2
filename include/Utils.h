@@ -20,6 +20,19 @@ namespace Utils
     // Copy string safely and always NUL terminate.
     void safeCopy(char* dst, const char* src, size_t dstSize);
 
+    // Copies src into dst, folding Unicode punctuation to ASCII
+    // equivalents (dashes, quotes, ellipsis), stripping diacritics from
+    // common Latin letters, and dropping anything the bitmap font could
+    // only render as garbage bytes.
+    void asciiSafe(char* dst, const char* src, size_t dstSize);
+
+    // Same, but reads at most srcLen bytes of src; for tag values that
+    // are not NUL-terminated within their container.
+    void asciiSafeN(char* dst,
+                    const char* src,
+                    size_t dstSize,
+                    size_t srcLen);
+
     // Extract filename from a path.
     const char* fileNameFromPath(const char* path);
 

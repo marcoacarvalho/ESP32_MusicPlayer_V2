@@ -887,10 +887,25 @@ uint16_t DisplayManager::textWidth(const char* text,
     return w;
 }
 
+namespace
+{
+    // Sanitizes incoming text into a scratch buffer before it reaches a
+    // display line: Unicode outside the bitmap font's reach would render
+    // as raw garbage bytes otherwise. Returns the cleaned text.
+    const char* displaySafe(const char* text, char* buf, size_t size)
+    {
+        Utils::asciiSafe(buf, text ? text : "", size);
+        return buf;
+    }
+}
+
 void DisplayManager::setTitle(const char* title)
 {
     if (!title)
         title = "";
+
+    char clean[MAX_TITLE_LENGTH];
+    title = displaySafe(title, clean, sizeof(clean));
 
     if (strcmp(_title, title) == 0)
         return;
@@ -911,6 +926,9 @@ void DisplayManager::setArtist(const char* artist)
     if (!artist)
         artist = "";
 
+    char clean[MAX_ARTIST_LENGTH];
+    artist = displaySafe(artist, clean, sizeof(clean));
+
     if (strcmp(_artist, artist) == 0)
         return;
 
@@ -930,12 +948,15 @@ void DisplayManager::setAlbum(const char* album)
     if (!album)
         album = "";
 
+    char clean[MAX_TITLE_LENGTH];
+    album = displaySafe(album, clean, sizeof(clean));
+
     if (strcmp(_album, album) == 0)
         return;
 
     strncpy(
         _album,
-        album,
+        clean,
         sizeof(_album) - 1);
     _album[sizeof(_album) - 1] = '\0';
 
@@ -978,6 +999,9 @@ void DisplayManager::setPlaylist(const char* playlist)
 {
     if (!playlist)
         playlist = "";
+
+    char clean[MAX_FILENAME_LENGTH];
+    playlist = displaySafe(playlist, clean, sizeof(clean));
 
     if (strcmp(_playlist, playlist) == 0)
         return;

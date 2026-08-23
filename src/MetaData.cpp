@@ -2,6 +2,9 @@
 
 #include <SD.h>
 #include <esp_heap_caps.h>
+
+#include "Utils.h"
+
 #include <ctype.h>
 #include <stdlib.h>
 #include <string.h>
@@ -14,26 +17,10 @@ namespace
     // Upper bound for the comment block we are willing to buffer.
     constexpr uint32_t MAX_COMMENT_BLOCK = 64u * 1024u;
 
-    // Copies a tag value, replacing control characters with spaces.
+    // Copies a tag value as display-safe ASCII (Unicode folded/dropped).
     void copyTag(char* dst, size_t size, const char* src, size_t len)
     {
-        if (size == 0)
-            return;
-
-        if (len >= size)
-            len = size - 1;
-
-        size_t out = 0;
-
-        for (size_t i = 0; i < len; ++i)
-        {
-            const char c = src[i];
-
-            dst[out++] =
-                (static_cast<unsigned char>(c) >= 0x20 && c != 0x7F) ? c : ' ';
-        }
-
-        dst[out] = '\0';
+        Utils::asciiSafeN(dst, src, size, len);
     }
 
     bool nameEquals(const char* entry,
