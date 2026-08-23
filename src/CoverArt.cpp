@@ -1,5 +1,6 @@
 #include "CoverArt.h"
 
+#include <Arduino.h>
 #include <JPEGDEC.h>
 #include <SD.h>
 #include <esp_heap_caps.h>
@@ -31,6 +32,47 @@ namespace
     // Static: the decoder embeds several KB of working buffers that would
     // otherwise overflow the Arduino loop task stack.
     JPEGDEC s_jpeg;
+
+    // Walks the JPEG marker chain and returns the SOF marker byte
+    // (0xC0/0xC1 = baseline), or 0 if none is found.
+    uint8_t jpegSofType(const uint8_t* data, uint32_t len)
+    {
+        if (len < 4 || data[0] != 0xFF || data[1] != 0xD8)
+            return 0;
+
+        uint32_t i = 2;
+
+        while (i + 3 < len && data[i] == 0xFF)
+        {
+            const uint8_t m = data[i + 1];
+
+            if (m == 0x00 || m == 0xFF)
+            {
+                ++i;
+                continue;
+            }
+
+            if (m >= 0xC0 && m <= 0xCF &&
+                m != 0xC4 && m != 0xC8 && m != 0xCC)
+                return m;
+
+            if ((m >= 0xD0 && m <= 0xD9) || m == 0x01)
+            {
+                i += 2;
+                continue;
+            }
+
+            const uint32_t segLen =
+                (static_cast<uint32_t>(data[i + 2]) << 8) | data[i + 3];
+
+            if (segLen < 2)
+                return 0;
+
+            i += 2 + segLen;
+        }
+
+        return 0;
+    }
 
     void buildMaps(int srcW, int srcH)
     {
@@ -146,6 +188,18 @@ bool CoverArt::load(const char* audioPath)
 
     if (!readOk)
     {
+        free(data);
+        return false;
+    }
+
+    // JPEGDEC only handles baseline; reject progressive or broken data
+    // with a log instead of a silent decode failure.
+    const uint8_t sof = jpegSofType(data, length);
+
+    if (sof == 0 || sof > 0xC1)
+    {
+        Serial.printf("[CoverArt] unsupported JPEG (SOF 0x%02X): %s\n",
+                      sof, audioPath);
         free(data);
         return false;
     }
