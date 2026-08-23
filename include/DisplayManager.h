@@ -49,7 +49,10 @@ public:
     void setArtist(const char* artist);
     void setAlbum(const char* album);
     void setPlaylist(const char* playlist);
-    void setFormat(const char* format);
+
+    // Codec badge ("FLAC", "MP3", ...) plus quality summary; either may
+    // be empty/NULL to hide that part.
+    void setCodec(const char* codec, const char* quality);
 
     // Shows the given cover inside the album frame; nullptr restores the
     // "NO COVER" placeholder. The pointed canvas must stay valid.
@@ -135,7 +138,8 @@ private:
     char _artist[MAX_ARTIST_LENGTH];
     char _album[MAX_TITLE_LENGTH];
     char _playlist[MAX_FILENAME_LENGTH];
-    char _format[32];
+    char _codec[8];
+    char _quality[24];
 
     TextScroller _titleScroller;
     TextScroller _artistScroller;

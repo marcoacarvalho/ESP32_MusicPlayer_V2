@@ -214,9 +214,9 @@ bool MusicPlayer::playTrack(uint16_t index)
     _display.setArtist(_audio.artist());
     _display.setAlbum(_audio.album());
 
-    char format[32];
-    _audio.formatInfo(format, sizeof(format));
-    _display.setFormat(format);
+    char quality[24];
+    _audio.qualityInfo(quality, sizeof(quality));
+    _display.setCodec(_audio.codec(), quality);
 
     const auto* pl = _playlists.playlist(
         _playlists.currentPlaylistIndex());

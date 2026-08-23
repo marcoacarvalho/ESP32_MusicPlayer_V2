@@ -39,9 +39,12 @@ public:
     const char* artist() const;
     const char* album() const;
 
-    // Composes a "TYPE quality" string (e.g. "FLAC 44.1kHz 16bit",
-    // "MP3 320kbps") for the file currently loaded.
-    void formatInfo(char* out, size_t size);
+    // Codec identifier of the file currently loaded ("FLAC", "MP3", ...).
+    const char* codec() const;
+
+    // Quality summary of the file currently loaded (e.g.
+    // "44.1kHz 16bit", "320kbps").
+    void qualityInfo(char* out, size_t size);
 
     // Called from Audio library callbacks.
     void onTitle(const char* title);

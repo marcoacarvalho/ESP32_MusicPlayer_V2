@@ -202,7 +202,12 @@ const char* AudioPlayer::album() const
     return _album;
 }
 
-void AudioPlayer::formatInfo(char* out, size_t size)
+const char* AudioPlayer::codec() const
+{
+    return _ext;
+}
+
+void AudioPlayer::qualityInfo(char* out, size_t size)
 {
     if (size == 0)
         return;
@@ -218,13 +223,13 @@ void AudioPlayer::formatInfo(char* out, size_t size)
     const uint8_t bitsPerSample = _audio.getBitsPerSample();
     const uint32_t bitRate = _audio.getBitRate();
 
-    size_t used = snprintf(out, size, "%s", _ext);
+    size_t used = 0;
 
     if (lossless)
     {
         if (sampleRate > 0 && used < size)
             used += snprintf(out + used, size - used,
-                             " %lu.%lukHz",
+                             "%lu.%lukHz",
                              static_cast<unsigned long>(sampleRate / 1000),
                              static_cast<unsigned long>((sampleRate % 1000) / 100));
 
@@ -236,7 +241,7 @@ void AudioPlayer::formatInfo(char* out, size_t size)
     else if (bitRate > 0 && used < size)
     {
         snprintf(out + used, size - used,
-                 " %lukbps",
+                 "%lukbps",
                  static_cast<unsigned long>((bitRate + 500) / 1000));
     }
 }

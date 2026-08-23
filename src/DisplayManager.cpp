@@ -2,6 +2,9 @@
 
 #include <string.h>
 
+#include <Fonts/FreeSans9pt7b.h>
+#include <Fonts/FreeSansBold9pt7b.h>
+
 #include "Utils.h"
 
 namespace
@@ -56,7 +59,8 @@ DisplayManager::DisplayManager() :
     _artist[0] = 0;
     _album[0] = 0;
     _playlist[0] = 0;
-    _format[0] = 0;
+    _codec[0] = 0;
+    _quality[0] = 0;
 
     _volume = 0;
 
@@ -575,22 +579,70 @@ void DisplayManager::drawMetadata()
 
     _display.print(_playlist);
 
-    // File type and quality
+    // Codec badge and quality summary
     _display.fillRect(
         INFO_X,
-        FORMAT_Y,
+        FORMAT_Y - 4,
         META_W,
-        12,
+        20,
         BG);
 
-    _display.setTextColor(FRAME);
-    _display.setTextSize(1);
+    if (_codec[0] == 0)
+        return;
+
+    // Badge color per codec; unknown codecs stay neutral.
+    uint16_t badgeColor = FG;
+
+    if (strcmp(_codec, "FLAC") == 0)
+        badgeColor = ACCENT;
+    else if (strcmp(_codec, "MP3") == 0)
+        badgeColor = ST77XX_ORANGE;
+
+    constexpr int BADGE_PAD = 6;
+    constexpr int BADGE_H = 18;
+    constexpr int BADGE_Y = FORMAT_Y - 4;
+    constexpr int BADGE_BASELINE = BADGE_H - 4;
+
+    _display.setFont(&FreeSansBold9pt7b);
+    _display.setTextColor(badgeColor);
+
+    int16_t gx = 0;
+    int16_t gy = 0;
+    uint16_t gw = 0;
+    uint16_t gh = 0;
+
+    _display.getTextBounds(_codec, 0, 0, &gx, &gy, &gw, &gh);
+
+    const int badgeW = gw + BADGE_PAD * 2;
+
+    _display.drawRoundRect(
+        INFO_X,
+        BADGE_Y,
+        badgeW,
+        BADGE_H,
+        4,
+        badgeColor);
 
     _display.setCursor(
-        INFO_X,
-        FORMAT_Y);
+        INFO_X + BADGE_PAD,
+        BADGE_Y + BADGE_BASELINE);
 
-    _display.print(_format);
+    _display.print(_codec);
+
+    if (_quality[0])
+    {
+        _display.setFont(&FreeSans9pt7b);
+        _display.setTextColor(FG);
+
+        _display.setCursor(
+            INFO_X + badgeW + 6,
+            BADGE_Y + BADGE_BASELINE);
+
+        _display.print(_quality);
+    }
+
+    // Restore the classic font for all other text.
+    _display.setFont(nullptr);
 }
 
 void DisplayManager::drawProgress()
@@ -853,19 +905,32 @@ void DisplayManager::setAlbum(const char* album)
     invalidate();
 }
 
-void DisplayManager::setFormat(const char* format)
+void DisplayManager::setCodec(const char* codec,
+                              const char* quality)
 {
-    if (!format)
-        format = "";
+    if (!codec)
+        codec = "";
 
-    if (strcmp(_format, format) == 0)
+    if (!quality)
+        quality = "";
+
+    if (strcmp(_codec, codec) == 0 &&
+        strcmp(_quality, quality) == 0)
+    {
         return;
+    }
 
     strncpy(
-        _format,
-        format,
-        sizeof(_format) - 1);
-    _format[sizeof(_format) - 1] = '\0';
+        _codec,
+        codec,
+        sizeof(_codec) - 1);
+    _codec[sizeof(_codec) - 1] = '\0';
+
+    strncpy(
+        _quality,
+        quality,
+        sizeof(_quality) - 1);
+    _quality[sizeof(_quality) - 1] = '\0';
 
     invalidate();
 }
