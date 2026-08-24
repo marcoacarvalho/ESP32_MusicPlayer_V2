@@ -29,7 +29,7 @@ Removing any of them bricks boot or breaks PSRAM allocation used by the audio de
 - **PlaylistManager** — mounts SD, scans `/playlists/*.m3u`, parses M3U. The playlist table and the loaded playlist's normalized track paths are **PSRAM-allocated**; `loadPlaylist()` caches tracks once and `trackPath()` serves from that cache (no per-skip .m3u re-parsing).
 - **DisplayManager** — ST7789 UI, dirty-flag redraw (`_dirty` full / `_progressDirty` time strip / `_coverDirty` album frame), temporary message overlay. `_browserActive` makes the playlist browser a modal screen: player redraws and overlays are suppressed until it closes. The codec badge uses vector fonts (`FreeSansBold9pt7b`/`FreeSans9pt7b`); any code that sets a custom font must restore the default with `setFont(nullptr)` afterwards, or all later text renders wrong.
 - **ButtonManager** — debounce + click/long-press/repeat events into a small event queue. Auto-repeat is enabled **only** for Vol± (Next/Prev long-presses fire once).
-- **CoverArt** — extracts the embedded FLAC `PICTURE` metadata block (skipping any ID3v2 header before the `fLaC` magic), JPEG-decodes it with `JPEGDEC` into a PSRAM-backed RGB565 canvas. The `JPEGDEC` object must stay file-scope/static: its ~6KB internal buffers overflow the loopTask stack otherwise.
+- **CoverArt** — extracts the embedded FLAC `PICTURE` metadata block (skipping any ID3v2 header before the `fLaC` magic), JPEG-decodes it with `JPEGDEC` into a PSRAM-backed RGB565 canvas. `JPEGDEC` decodes baseline JPEG only; `CoverArt::jpegSofType()` sniffs the SOF marker right after the PSRAM read and logs `[CoverArt] unsupported JPEG (SOF 0x..): <file>` instead of attempting a doomed decode. The `JPEGDEC` object must stay file-scope/static: its ~6KB internal buffers overflow the loopTask stack otherwise.
 - **SettingsManager** — persists volume/playlist/track/repeat mode via NVS `Preferences`.
 
 ## Button map
@@ -60,6 +60,7 @@ The audio lib calls weak global C functions (`audio_id3data`, `audio_showstreamt
 - Repeat mode is persisted in NVS and restored on boot; long-pressing Play cycles None → One → Playlist → All. In **All** mode skipping is playlist-centric: dead tracks are skipped only within the current playlist, other playlists are entered at their boundary; when the scan circles back to the starting playlist it gets one extra full pass before giving up (`MusicPlayer::scanRepeatAll()`).
 - Auto-advance (EOF/boot restore) suppresses "Track unavailable" overlays via `_autoAdvancing`; manual skips keep them.
 - `RepeatMode::One` only auto-repeats a track that survived `MIN_REPEAT_ONE_PLAYTIME_MS`, so broken files are skipped instead of looped.
+- The on-device FatFS **cannot open paths containing non-ASCII UTF-8 characters** (`Titãs`, en-dashes, mojibake like `FranÃ§ois`) even when the file exists — `SD.exists()` returns false. Stick layouts must therefore be ASCII-only (the pendrive.py sync script enforces this). When playback fails to start, AudioPlayer logs `[Play] connecttoFS failed: <path> (exists=N open=N)`: `exists=0` means invisible to FatFS (bad path), otherwise the decoder rejected the file.
 
 ## Style
 
