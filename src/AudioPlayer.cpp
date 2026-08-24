@@ -79,6 +79,7 @@ bool AudioPlayer::play(const char* path)
     }
 
     _replayGain = 0.5f;
+    _latchedBitrate = 0;
 
     _audio.stopSong();
 
@@ -251,9 +252,15 @@ void AudioPlayer::qualityInfo(char* out, size_t size)
     }
     else if (bitRate > 0 && used < size)
     {
+        // VBR: the decoder reports the current frame's bitrate, which
+        // jitters frame by frame. Show one latched value per track so the
+        // quality text doesn't change (and redraw) constantly.
+        if (_latchedBitrate == 0)
+            _latchedBitrate = bitRate;
+
         snprintf(out + used, size - used,
                  "%lukbps",
-                 static_cast<unsigned long>((bitRate + 500) / 1000));
+                 static_cast<unsigned long>((_latchedBitrate + 500) / 1000));
     }
 }
 

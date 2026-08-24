@@ -74,6 +74,11 @@ private:
     char _artist[MAX_ARTIST_LENGTH];
     char _album[MAX_TITLE_LENGTH];
     char _ext[8];
+
+    // First bitrate reported by the decoder for the current track. VBR
+    // streams change it every frame; latching one value keeps the quality
+    // text (and the display redraws it triggers) stable.
+    uint32_t _latchedBitrate = 0;
 };
 
 // -----------------------------------------------------------------------------
