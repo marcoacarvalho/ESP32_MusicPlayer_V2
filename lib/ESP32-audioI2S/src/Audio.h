@@ -138,7 +138,9 @@ protected:
     size_t   m_writeSpace       = 0;
     size_t   m_dataLength       = 0;
     size_t   m_resBuffSizeRAM   = 1600;     // reserved buffspace, >= one mp3  frame
-    size_t   m_resBuffSizePSRAM = 4096 * 4; // reserved buffspace, >= one flac frame
+    // must stay >= m_frameSizeFLAC: getReadPtr() wraps reads of maxBlockSize
+    // across the ring boundary by memcpy-ing up to maxBlockSize-1 bytes here
+    size_t   m_resBuffSizePSRAM = 8192 * 4; // reserved buffspace, >= one flac frame
     size_t   m_maxBlockSize     = 1600;
     uint8_t* m_buffer           = NULL;
     uint8_t* m_writePtr         = NULL;
@@ -418,7 +420,10 @@ private:
     const size_t    m_frameSizeWav  = 1600;
     const size_t    m_frameSizeMP3  = 1600;
     const size_t    m_frameSizeAAC  = 1600;
-    const size_t    m_frameSizeFLAC = 4096 * 4;
+    // Some encoders emit FLAC frames above 16 KB (STREAMINFO maxFrameSize),
+    // which the stock cap rejected outright. The input buffer is PSRAM
+    // (300 KB), so a larger allowance is safe.
+    const size_t    m_frameSizeFLAC = 8192 * 4;
 
     char            chbuf[512 + 128];               // must be greater than m_lastHost #254
     char            m_lastHost[512];                // Store the last URL to a webstream
