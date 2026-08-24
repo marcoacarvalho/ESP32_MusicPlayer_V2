@@ -33,6 +33,373 @@ namespace
     // otherwise overflow the Arduino loop task stack.
     JPEGDEC s_jpeg;
 
+    uint32_t be32(const uint8_t* b)
+    {
+        return (static_cast<uint32_t>(b[0]) << 24) |
+               (static_cast<uint32_t>(b[1]) << 16) |
+               (static_cast<uint32_t>(b[2]) << 8) | b[3];
+    }
+
+    uint32_t syncsafe32(const uint8_t* b)
+    {
+        return ((static_cast<uint32_t>(b[0]) & 0x7F) << 21) |
+               ((static_cast<uint32_t>(b[1]) & 0x7F) << 14) |
+               ((static_cast<uint32_t>(b[2]) & 0x7F) << 7) |
+               (static_cast<uint32_t>(b[3]) & 0x7F);
+    }
+
+    // Decodes an ID3v2 tag header at the current file position. On success
+    // the file is left right after the 10-byte header; frameStart is where
+    // frame parsing begins (past an optional extended header) and tagEnd is
+    // the absolute offset just past the whole tag.
+    bool id3Header(File& f, uint8_t& major,
+                   uint32_t& frameStart, uint32_t& tagEnd)
+    {
+        // Callers may have already consumed the magic bytes.
+        if (!f.seek(0))
+            return false;
+
+        uint8_t h[10];
+
+        if (f.read(h, 10) != 10 ||
+            memcmp(h, "ID3", 3) != 0 || h[3] == 0 || h[3] == 0xFF)
+            return false;
+
+        major = h[3];
+
+        // v2.4 sizes are synchsafe; earlier revisions use plain big-endian.
+        const uint32_t size = (major >= 4) ? syncsafe32(h + 6) : be32(h + 6);
+
+        frameStart = 10;
+        tagEnd = 10 + size;
+
+        // Optional v2.4 footer mirrors the header.
+        if (major >= 4 && (h[5] & 0x10))
+            tagEnd += 10;
+
+        // Extended header sits inside the tag; size semantics differ.
+        if (h[5] & 0x40)
+        {
+            uint8_t eh[4];
+
+            if (f.read(eh, 4) != 4)
+                return false;
+
+            frameStart += (major >= 4) ? syncsafe32(eh) : 4u + be32(eh);
+        }
+
+        return true;
+    }
+
+    // Records a candidate cover if it beats what we already have: a front
+    // cover always wins, otherwise the first usable image is kept.
+    void considerPicture(bool usable, bool front,
+                         uint32_t off, uint32_t len,
+                         uint32_t& selOff, uint32_t& selLen,
+                         bool& haveFront, bool& haveFallback)
+    {
+        if (!usable)
+            return;
+
+        if (front)
+        {
+            selOff = off;
+            selLen = len;
+            haveFront = true;
+        }
+        else if (!haveFront && !haveFallback)
+        {
+            selOff = off;
+            selLen = len;
+            haveFallback = true;
+        }
+    }
+
+    // Walks FLAC metadata blocks from the current position looking for
+    // PICTURE blocks (prefer picture type 3).
+    bool flacPictures(File& f, uint32_t& dataOffset, uint32_t& dataLength)
+    {
+        bool last = false;
+        bool haveFront = false;
+        bool haveFallback = false;
+
+        while (!last && f.available())
+        {
+            uint8_t header[4];
+
+            if (f.read(header, 4) != 4)
+                break;
+
+            last = (header[0] & 0x80) != 0;
+            const uint8_t type = header[0] & 0x7F;
+            const uint32_t blockLen =
+                (static_cast<uint32_t>(header[1]) << 16) |
+                (static_cast<uint32_t>(header[2]) << 8) |
+                header[3];
+
+            if (type != FLAC_BLOCK_PICTURE)
+            {
+                if (!f.seek(f.position() + blockLen))
+                    break;
+
+                continue;
+            }
+
+            auto readU32 = [&f]() -> uint32_t
+            {
+                uint8_t b[4];
+
+                if (f.read(b, 4) != 4)
+                    return 0;
+
+                return be32(b);
+            };
+
+            const uint32_t picType = readU32();
+
+            char mime[32] = {0};
+            const uint32_t rawMimeLen = readU32();
+            const uint32_t mimeLen =
+                min<uint32_t>(rawMimeLen, sizeof(mime) - 1);
+
+            if (mimeLen > 0 && f.read(reinterpret_cast<uint8_t*>(mime), mimeLen) != mimeLen)
+                break;
+
+            const uint32_t descLen = readU32();
+
+            if (!f.seek(f.position() + descLen))
+                break;
+
+            /* width, height, depth, colors */
+            readU32();
+            readU32();
+            readU32();
+            readU32();
+
+            const uint32_t imgLen = readU32();
+            const uint32_t imgOff = f.position();
+
+            const bool isJpeg =
+                strcasecmp(mime, "image/jpeg") == 0 ||
+                strcasecmp(mime, "image/jpg") == 0;
+
+            const bool usable =
+                isJpeg &&
+                imgLen > 0 &&
+                imgLen <= MAX_COVER_BYTES &&
+                imgOff <= f.size() &&
+                imgLen <= f.size() - imgOff;
+
+            considerPicture(usable, picType == 3, imgOff, imgLen,
+                            dataOffset, dataLength, haveFront, haveFallback);
+
+            if (haveFront || last)
+                break;
+
+            if (!f.seek(imgOff + imgLen))
+                break;
+        }
+
+        return haveFront || haveFallback;
+    }
+
+    // Scans ID3v2 frames for an APIC (v2.3/v2.4) or PIC (v2.2) frame.
+    bool id3Pictures(File& f, uint8_t major,
+                     uint32_t frameStart, uint32_t tagEnd, uint32_t fileSize,
+                     uint32_t& dataOffset, uint32_t& dataLength)
+    {
+        bool haveFront = false;
+        bool haveFallback = false;
+
+        uint32_t pos = frameStart;
+
+        while (pos < tagEnd)
+        {
+            if (major == 2)
+            {
+                uint8_t fh[6];
+
+                if (!f.seek(pos) || f.read(fh, 6) != 6 || fh[0] == 0)
+                    break;
+
+                const uint32_t fsz =
+                    (static_cast<uint32_t>(fh[3]) << 16) |
+                    (static_cast<uint32_t>(fh[4]) << 8) | fh[5];
+                const uint32_t dp = pos + 6;
+
+                if (fsz == 0 || dp > fileSize || fsz > fileSize - dp)
+                    break;
+
+                if (memcmp(fh, "PIC", 3) == 0)
+                {
+                    // PIC payload: encoding, 3-char format, type, desc, data.
+                    uint8_t head[5];
+
+                    if (f.seek(dp) && f.read(head, 5) == 5)
+                    {
+                        const bool isJpg =
+                            memcmp(head + 1, "JPG", 3) == 0;
+
+                        // Description follows; reuse the generic scan by
+                        // pretending the format bytes were part of it.
+                        uint32_t p = dp + 5;
+                        const uint8_t enc = head[0];
+
+                        if (enc == 1 || enc == 2)
+                        {
+                            while (p + 1 < dp + fsz)
+                            {
+                                uint8_t d[2];
+
+                                if (!f.seek(p) || f.read(d, 2) != 2)
+                                    break;
+
+                                p += 2;
+
+                                if (d[0] == 0 && d[1] == 0)
+                                    break;
+                            }
+                        }
+                        else
+                        {
+                            while (p < dp + fsz)
+                            {
+                                uint8_t c;
+
+                                if (!f.seek(p) || f.read(&c, 1) != 1)
+                                    break;
+
+                                ++p;
+
+                                if (c == 0)
+                                    break;
+                            }
+                        }
+
+                        if (p < dp + fsz)
+                        {
+                            const uint32_t len = dp + fsz - p;
+
+                            considerPicture(
+                                isJpg && len > 0 &&
+                                    len <= MAX_COVER_BYTES &&
+                                    p + len <= fileSize,
+                                head[4] == 3, p, len,
+                                dataOffset, dataLength,
+                                haveFront, haveFallback);
+                        }
+                    }
+                }
+
+                if (haveFront)
+                    break;
+
+                pos = dp + fsz;
+                continue;
+            }
+
+            uint8_t fh[10];
+
+            if (!f.seek(pos) || f.read(fh, 10) != 10 || fh[0] == 0)
+                break;
+
+            const uint32_t fsz = (major >= 4) ? syncsafe32(fh + 4) : be32(fh + 4);
+            const uint32_t dp = pos + 10;
+
+            if (fsz == 0 || dp > fileSize || fsz > fileSize - dp)
+                break;
+
+            if (memcmp(fh, "APIC", 4) == 0)
+            {
+                const uint32_t de = dp + fsz;
+                uint8_t enc;
+
+                if (f.seek(dp) && f.read(&enc, 1) == 1)
+                {
+                    uint32_t p = dp + 1;
+
+                    // MIME type: null-terminated Latin-1.
+                    char mime[16] = {0};
+                    uint32_t m = 0;
+
+                    while (p < de && m < sizeof(mime) - 1)
+                    {
+                        uint8_t c;
+
+                        if (!f.seek(p++) || f.read(&c, 1) != 1)
+                            break;
+
+                        if (c == 0)
+                            break;
+
+                        mime[m++] = static_cast<char>(c);
+                    }
+
+                    const bool isJpeg =
+                        strcasecmp(mime, "image/jpeg") == 0 ||
+                        strcasecmp(mime, "image/jpg") == 0;
+
+                    uint8_t picType = 0;
+
+                    if (f.seek(p) && f.read(&picType, 1) == 1)
+                    {
+                        ++p;
+
+                        // Description: UTF-16 ends with 00 00, else 00.
+                        if (enc == 1 || enc == 2)
+                        {
+                            while (p + 1 < de)
+                            {
+                                uint8_t d[2];
+
+                                if (!f.seek(p) || f.read(d, 2) != 2)
+                                    break;
+
+                                p += 2;
+
+                                if (d[0] == 0 && d[1] == 0)
+                                    break;
+                            }
+                        }
+                        else
+                        {
+                            while (p < de)
+                            {
+                                uint8_t c;
+
+                                if (!f.seek(p++) || f.read(&c, 1) != 1)
+                                    break;
+
+                                if (c == 0)
+                                    break;
+                            }
+                        }
+
+                        if (p < de)
+                        {
+                            const uint32_t len = de - p;
+
+                            considerPicture(
+                                isJpeg && len > 0 &&
+                                    len <= MAX_COVER_BYTES &&
+                                    p + len <= fileSize,
+                                picType == 3, p, len,
+                                dataOffset, dataLength,
+                                haveFront, haveFallback);
+                        }
+                    }
+                }
+            }
+
+            if (haveFront)
+                break;
+
+            pos = dp + fsz;
+        }
+
+        return haveFront || haveFallback;
+    }
+
     // Walks the JPEG marker chain and returns the SOF marker byte
     // (0xC0/0xC1 = baseline), or 0 if none is found.
     uint8_t jpegSofType(const uint8_t* data, uint32_t len)
@@ -272,150 +639,31 @@ bool CoverArt::extractPicture(const char* path,
 
     if (f.read(reinterpret_cast<uint8_t*>(magic), 4) == 4)
     {
-        // Some taggers prepend an ID3v2 chunk before the FLAC stream;
-        // skip it so the "fLaC" magic can be found.
-        uint32_t pos = 0;
-
         if (memcmp(magic, "ID3", 3) == 0)
         {
-            uint8_t sizeBytes[4];
+            uint8_t major;
+            uint32_t frameStart;
+            uint32_t tagEnd;
 
-            // Syncsafe size occupies bytes 6..9 of the tag header.
-            if (!f.seek(6) || f.read(sizeBytes, 4) != 4)
+            // MP3 files (and FLACs with a prepended ID3v2 tag).
+            if (id3Header(f, major, frameStart, tagEnd))
             {
-                f.close();
-                return false;
-            }
+                char post[4];
+                const bool flacAfterTag =
+                    f.seek(tagEnd) &&
+                    f.read(reinterpret_cast<uint8_t*>(post), 4) == 4 &&
+                    memcmp(post, "fLaC", 4) == 0;
 
-            const uint32_t tagSize =
-                ((static_cast<uint32_t>(sizeBytes[0]) & 0x7F) << 21) |
-                ((static_cast<uint32_t>(sizeBytes[1]) & 0x7F) << 14) |
-                ((static_cast<uint32_t>(sizeBytes[2]) & 0x7F) << 7) |
-                (static_cast<uint32_t>(sizeBytes[3]) & 0x7F);
-
-            pos = 10 + tagSize;
-
-            if (!f.seek(pos))
-            {
-                f.close();
-                return false;
-            }
-
-            if (f.read(reinterpret_cast<uint8_t*>(magic), 4) != 4)
-            {
-                f.close();
-                return false;
+                if (flacAfterTag)
+                    found = flacPictures(f, dataOffset, dataLength);
+                else
+                    found = id3Pictures(f, major, frameStart, tagEnd,
+                                        f.size(), dataOffset, dataLength);
             }
         }
-
-        if (memcmp(magic, "fLaC", 4) == 0)
+        else if (memcmp(magic, "fLaC", 4) == 0)
         {
-        bool last = false;
-
-        // Prefer a dedicated front cover (picture type 3); any other
-        // usable picture is kept as fallback.
-        bool haveFallback = false;
-        uint32_t fallbackOffset = 0;
-        uint32_t fallbackLength = 0;
-
-        while (!last && f.available())
-        {
-            uint8_t header[4];
-
-            if (f.read(header, 4) != 4)
-                break;
-
-            last = (header[0] & 0x80) != 0;
-            const uint8_t type = header[0] & 0x7F;
-            const uint32_t blockLen =
-                (static_cast<uint32_t>(header[1]) << 16) |
-                (static_cast<uint32_t>(header[2]) << 8) |
-                header[3];
-
-            if (type != FLAC_BLOCK_PICTURE)
-            {
-                if (!f.seek(f.position() + blockLen))
-                    break;
-
-                continue;
-            }
-
-            auto readU32 = [&f]() -> uint32_t
-            {
-                uint8_t b[4];
-
-                if (f.read(b, 4) != 4)
-                    return 0;
-
-                return (static_cast<uint32_t>(b[0]) << 24) |
-                       (static_cast<uint32_t>(b[1]) << 16) |
-                       (static_cast<uint32_t>(b[2]) << 8) | b[3];
-            };
-
-            const uint32_t picType = readU32();
-
-            char mime[32] = {0};
-            const uint32_t rawMimeLen = readU32();
-            const uint32_t mimeLen =
-                min<uint32_t>(rawMimeLen, sizeof(mime) - 1);
-
-            if (mimeLen > 0 && f.read(reinterpret_cast<uint8_t*>(mime), mimeLen) != mimeLen)
-                break;
-
-            const uint32_t descLen = readU32();
-
-            if (!f.seek(f.position() + descLen))
-                break;
-
-            /* width, height, depth, colors */
-            readU32();
-            readU32();
-            readU32();
-            readU32();
-
-            const uint32_t imgLen = readU32();
-            const uint32_t imgOff = f.position();
-
-            const bool isJpeg =
-                strcasecmp(mime, "image/jpeg") == 0 ||
-                strcasecmp(mime, "image/jpg") == 0;
-
-            const bool usable =
-                isJpeg &&
-                imgLen > 0 &&
-                imgLen <= MAX_COVER_BYTES &&
-                imgOff <= f.size() &&
-                imgLen <= f.size() - imgOff;
-
-            if (usable)
-            {
-                if (picType == 3)
-                {
-                    dataOffset = imgOff;
-                    dataLength = imgLen;
-                    found = true;
-                }
-                else if (!haveFallback)
-                {
-                    fallbackOffset = imgOff;
-                    fallbackLength = imgLen;
-                    haveFallback = true;
-                }
-            }
-
-            if (found || last)
-                break;
-
-            if (!f.seek(imgOff + imgLen))
-                break;
-        }
-
-        if (!found && haveFallback)
-        {
-            dataOffset = fallbackOffset;
-            dataLength = fallbackLength;
-            found = true;
-        }
+            found = flacPictures(f, dataOffset, dataLength);
         }
     }
 
