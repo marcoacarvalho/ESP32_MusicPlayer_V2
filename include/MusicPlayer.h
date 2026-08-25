@@ -36,6 +36,8 @@ private:
 
     bool _settingsDirty = false;
     uint32_t _settingsDirtyAt = 0;
+    uint32_t _pendingSeek = 0;
+    uint32_t _positionSaveAt = 0;
 
     // endOfTrack=true when advancing because playback finished,
     // false for manual skips (button presses).

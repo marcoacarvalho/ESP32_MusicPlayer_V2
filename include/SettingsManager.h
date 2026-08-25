@@ -29,6 +29,12 @@ public:
     void setRepeatMode(RepeatMode mode);
     RepeatMode repeatMode() const;
 
+    void setTrackPosition(uint32_t position);
+    uint32_t trackPosition() const;
+
+    // Write only the position key without touching volume/track/playlist.
+    void savePosition();
+
 private:
     Preferences _preferences;
 
@@ -36,6 +42,7 @@ private:
     uint16_t _playlistIndex;
     uint16_t _trackIndex;
     RepeatMode _repeatMode;
+    uint32_t _trackPosition;
 };
 
 #endif

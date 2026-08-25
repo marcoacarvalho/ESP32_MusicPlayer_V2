@@ -29,6 +29,8 @@ public:
     bool isPaused() const;
     bool isStopped() const;
 
+    bool setTimeOffset(int sec);
+
     bool eof() const;
     void clearEof();
 

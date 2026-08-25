@@ -125,9 +125,16 @@ bool MusicPlayer::begin()
             if (_currentTrack >= _playlists.trackCount())
                 _currentTrack = 0;
 
+            // Grab the saved position before playTrack() resets it to 0.
+            uint32_t savedPos = _settings.trackPosition();
+
             if (!playTrack(_currentTrack))
             {
                 playNext();
+            }
+            else if (savedPos > 0)
+            {
+                _pendingSeek = savedPos;
             }
         }
         else
@@ -154,6 +161,26 @@ void MusicPlayer::update()
     handleButtons();
 
     _audio.update();
+
+    // Deferred seek after boot restore: the decoder needs a few frames
+    // before setTimeOffset() can compute the byte position from bitrate.
+    if (_pendingSeek > 0)
+    {
+        if (_audio.setTimeOffset(_pendingSeek))
+        {
+            Serial.printf("[Play] resumed at %us\n", _pendingSeek);
+            _pendingSeek = 0;
+        }
+    }
+
+    // Periodic position save (every 5 s while playing) via a
+    // write-only NVS touch so it never clobbers a pending dirty flush.
+    if (_audio.isPlaying() && millis() >= _positionSaveAt)
+    {
+        _positionSaveAt = millis() + 5000;
+        _settings.setTrackPosition(_audio.currentTime());
+        _settings.savePosition();
+    }
 
     handlePower();
 
@@ -219,6 +246,10 @@ void MusicPlayer::handlePower()
 void MusicPlayer::powerCriticalShutdown()
 {
     Serial.println("[Power] battery critically low, shutting down");
+
+    // Persist current position before the decoder is stopped.
+    _settings.setTrackPosition(_audio.currentTime());
+    _settings.savePosition();
 
     _audio.stop();
 
@@ -288,6 +319,7 @@ bool MusicPlayer::playTrack(uint16_t index)
 
     _settings.setTrackIndex(_currentTrack);
     _settings.setPlaylistIndex(_playlists.currentPlaylistIndex());
+    _settings.setTrackPosition(0);
     _settings.save();
     _settingsDirty = false;
 
@@ -738,6 +770,9 @@ void MusicPlayer::showTrackUnavailable(const char* path)
 
 void MusicPlayer::stopPlaybackUI()
 {
+    _settings.setTrackPosition(_audio.currentTime());
+    _settings.savePosition();
+
     _audio.stop();
     _display.setState(PlayerState::Stopped);
     _display.invalidate();
@@ -866,6 +901,9 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
                 if (_audio.isPlaying())
                 {
                     _audio.pause();
+
+                    _settings.setTrackPosition(_audio.currentTime());
+                    _settings.savePosition();
 
                     _display.setState(PlayerState::Paused);
                     _display.invalidate();

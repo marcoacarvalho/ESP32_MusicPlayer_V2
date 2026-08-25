@@ -130,6 +130,7 @@ constexpr const char PREF_VOL_PERCENT[] = "volpct";
 constexpr const char PREF_PLAYLIST[]    = "playlist";
 constexpr const char PREF_TRACK[]       = "track";
 constexpr const char PREF_REPEAT_MODE[] = "repeat";
+constexpr const char PREF_TRACK_POSITION[] = "possec";
 
 // -----------------------------------------------------------------------------
 // Enums

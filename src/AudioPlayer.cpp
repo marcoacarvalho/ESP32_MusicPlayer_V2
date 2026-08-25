@@ -193,6 +193,11 @@ void AudioPlayer::clearEof()
     _eof = false;
 }
 
+bool AudioPlayer::setTimeOffset(int sec)
+{
+    return _audio.setTimeOffset(sec);
+}
+
 uint32_t AudioPlayer::currentTime()
 {
     return _audio.getAudioCurrentTime();

@@ -52,6 +52,7 @@ void SettingsManager::load()
 
     _playlistIndex = _preferences.getUShort(PREF_PLAYLIST, 0);
     _trackIndex = _preferences.getUShort(PREF_TRACK, 0);
+    _trackPosition = _preferences.getUInt(PREF_TRACK_POSITION, 0);
 
     uint8_t mode = _preferences.getUChar(
         PREF_REPEAT_MODE,
@@ -71,6 +72,7 @@ void SettingsManager::save()
     _preferences.putUChar(
         PREF_REPEAT_MODE,
         static_cast<uint8_t>(_repeatMode));
+    _preferences.putUInt(PREF_TRACK_POSITION, _trackPosition);
 }
 
 void SettingsManager::setVolume(uint8_t volume)
@@ -114,4 +116,19 @@ void SettingsManager::setRepeatMode(RepeatMode mode)
 RepeatMode SettingsManager::repeatMode() const
 {
     return _repeatMode;
+}
+
+void SettingsManager::setTrackPosition(uint32_t position)
+{
+    _trackPosition = position;
+}
+
+uint32_t SettingsManager::trackPosition() const
+{
+    return _trackPosition;
+}
+
+void SettingsManager::savePosition()
+{
+    _preferences.putUInt(PREF_TRACK_POSITION, _trackPosition);
 }
