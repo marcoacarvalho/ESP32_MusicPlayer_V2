@@ -11,8 +11,9 @@ namespace
     // FLAC metadata block carrying an embedded image.
     constexpr uint8_t FLAC_BLOCK_PICTURE = 6;
 
-    // Refuse absurdly large embedded images (PSRAM is 8 MB).
-    constexpr uint32_t MAX_COVER_BYTES = 2u * 1024u * 1024u;
+    // Refuse absurdly large embedded images (PSRAM is 8 MB; the
+    // decoded canvas is only 118×118×2 = 28 KB regardless).
+    constexpr uint32_t MAX_COVER_BYTES = 4u * 1024u * 1024u;
 
     // Decoder state shared with the JPEG draw callback.
     GFXcanvas16* s_target = nullptr;
