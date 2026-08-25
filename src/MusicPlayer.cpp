@@ -1,6 +1,7 @@
 #include "MusicPlayer.h"
 
 #include <esp_heap_caps.h>
+#include <esp_sleep.h>
 #include "Utils.h"
 
 namespace
@@ -84,6 +85,12 @@ bool MusicPlayer::begin()
 
     //--------------------------------------------------------------------------
 
+    _display.showBootMessage("Power...");
+
+    _power.begin();
+
+    //--------------------------------------------------------------------------
+
     _display.showBootMessage("Loading...");
 
     _settings.load();
@@ -148,6 +155,8 @@ void MusicPlayer::update()
 
     _audio.update();
 
+    handlePower();
+
     // Handle end-of-file transition
     if (_audio.eof())
     {
@@ -174,6 +183,61 @@ void MusicPlayer::update()
         _settingsDirty = false;
         _settings.save();
     }
+}
+
+void MusicPlayer::handlePower()
+{
+    _power.update();
+
+    const int16_t percent = _power.percent();
+
+    if (percent >= 0)
+        _display.setBattery(percent, _power.isCharging());
+
+    // Warn once per discharge below the low threshold.
+    if (_power.isLow() && !_batteryLowWarned)
+    {
+        _batteryLowWarned = true;
+
+        if (_screen == UiScreen::Player)
+        {
+            _display.showTemporaryMessage(
+                "BATTERY LOW",
+                "Please recharge",
+                3000);
+        }
+    }
+    else if (!_power.isLow())
+    {
+        _batteryLowWarned = false;
+    }
+
+    if (_power.isCritical())
+        powerCriticalShutdown();
+}
+
+void MusicPlayer::powerCriticalShutdown()
+{
+    Serial.println("[Power] battery critically low, shutting down");
+
+    _audio.stop();
+
+    // Persist any pending state; there is no graceful path after this.
+    if (_settingsDirty)
+    {
+        _settingsDirty = false;
+        _settings.save();
+    }
+
+    _display.showError(
+        "BATTERY LOW",
+        "Charge required");
+
+    delay(2000);
+
+    // Deep sleep with no wake source: draw drops to microamps until the
+    // user presses reset or applies charger power.
+    esp_deep_sleep_start();
 }
 
 bool MusicPlayer::playTrack(uint16_t index)
@@ -496,7 +560,8 @@ void MusicPlayer::enterBrowser()
 
 void MusicPlayer::exitBrowser()
 {
-    free(_browserTrackList);
+    // _browserTrackList is borrowed from the PlaylistManager cache and
+    // must not be freed here; only the basename table is ours.
     _browserTrackList = nullptr;
 
     free(_browserTrackNames);
@@ -515,14 +580,14 @@ void MusicPlayer::exitBrowser()
 
 void MusicPlayer::loadBrowserTracks()
 {
-    free(_browserTrackList);
-    _browserTrackList = nullptr;
+    // Borrowed view into the PlaylistManager PSRAM cache: no SD access,
+    // so navigation never stalls audio playback. Only the basename
+    // pointer table is rebuilt here (pure CPU work).
+    _browserTrackList = _playlists.tracks(_browsePlaylist);
+    _browserTrackCount = _playlists.trackCount(_browsePlaylist);
 
     free(_browserTrackNames);
     _browserTrackNames = nullptr;
-
-    _browserTrackCount =
-        _playlists.readTrackList(_browsePlaylist, &_browserTrackList);
 
     if (_browserTrackCount > 0 && _browserTrackList)
     {
@@ -780,13 +845,13 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
             case ButtonId::VolumeUp:
                 if (event.type == ButtonEvent::Click ||
                     event.type == ButtonEvent::Repeat)
-                    browseMovePlaylist(1);
+                    browseMovePlaylist(-1);
                 break;
 
             case ButtonId::VolumeDown:
                 if (event.type == ButtonEvent::Click ||
                     event.type == ButtonEvent::Repeat)
-                    browseMovePlaylist(-1);
+                    browseMovePlaylist(1);
                 break;
         }
 
@@ -854,6 +919,7 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
                 markSettingsDirty();
                 _display.setVolume(_audio.volume());
                 _display.invalidate();
+                showVolumeOverlay();
             }
             break;
 
@@ -869,6 +935,7 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
                     markSettingsDirty();
                     _display.setVolume(_audio.volume());
                     _display.invalidate();
+                    showVolumeOverlay();
                 }
             }
             break;
@@ -878,6 +945,22 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
     }
 }
 
+
+void MusicPlayer::showVolumeOverlay()
+{
+    // Re-armed on every repeat tick, so holding the key keeps the card
+    // up and it lingers briefly after release.
+    char level[16];
+
+    snprintf(
+        level,
+        sizeof(level),
+        "%u / %u",
+        _audio.volume(),
+        MAX_VOLUME);
+
+    _display.showTemporaryMessage("Volume", level, 700);
+}
 
 void MusicPlayer::syncDisplay()
 {

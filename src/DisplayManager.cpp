@@ -4,6 +4,8 @@
 
 #include <Fonts/FreeSans9pt7b.h>
 #include <Fonts/FreeSansBold9pt7b.h>
+#include <Fonts/FreeSansBold18pt7b.h>
+#include <Fonts/FreeSansBold24pt7b.h>
 
 #include "Utils.h"
 
@@ -41,6 +43,13 @@ namespace
 
     constexpr int META_W = SCREEN_W - INFO_X;
 
+    // Splash palette: shades of yellow from dim gold to bright.
+    constexpr uint16_t SPLASH_Y_DIM   = 0xB400;
+    constexpr uint16_t SPLASH_Y_MID   = 0xDCE0;
+    constexpr uint16_t SPLASH_Y_AMBER = 0xFD80;
+    constexpr uint16_t SPLASH_YELLOW  = ST77XX_YELLOW;
+    constexpr uint16_t SPLASH_CREAM   = 0xFF99;
+
     // Redraw state that must survive across frames but reset on screen
     // transitions (boot splash / player screen repaint).
     uint8_t s_bootProgress = 0;
@@ -71,7 +80,6 @@ DisplayManager::DisplayManager() :
     _repeatMode = RepeatMode::None;
 
     _dirty = true;
-    _restorePlayerScreen = false;
     _errorScreen = false;
 }
 
@@ -124,18 +132,102 @@ void DisplayManager::showSplash()
 
     _display.fillScreen(BG);
 
-    _display.setTextColor(FG);
-    _display.setTextSize(3);
+    // Thin outer frame for a finished look.
+    _display.drawRoundRect(
+        4,
+        4,
+        SCREEN_W - 8,
+        SCREEN_H - 8,
+        8,
+        FRAME);
 
-    _display.setCursor(24,28);
-    _display.println("ESP32");
+    // Equalizer mark: seven rounded bars, symmetric sweep, centered.
+    static const uint8_t EQ_HEIGHTS[] =
+        { 12, 24, 38, 50, 38, 24, 12 };
 
-    _display.setCursor(24,66);
-    _display.println("Music");
+    constexpr int EQ_BAR_W = 8;
+    constexpr int EQ_GAP = 6;
+    constexpr int EQ_COUNT =
+        sizeof(EQ_HEIGHTS) / sizeof(EQ_HEIGHTS[0]);
+    constexpr int EQ_BASE = 74;
 
-    _display.setCursor(24,104);
-    _display.println("Player");
+    const int eqWidth =
+        EQ_COUNT * EQ_BAR_W + (EQ_COUNT - 1) * EQ_GAP;
+    int x = (SCREEN_W - eqWidth) / 2;
 
+    for (int i = 0; i < static_cast<int>(EQ_COUNT); ++i)
+    {
+        // Brightest bar in the center, dimming toward the edges.
+        uint16_t color = SPLASH_YELLOW;
+
+        switch (abs(i - (EQ_COUNT / 2)))
+        {
+            case 1:
+                color = SPLASH_Y_AMBER;
+                break;
+            case 2:
+                color = SPLASH_Y_MID;
+                break;
+            case 3:
+                color = SPLASH_Y_DIM;
+                break;
+        }
+
+        _display.fillRoundRect(
+            x,
+            EQ_BASE - EQ_HEIGHTS[i],
+            EQ_BAR_W,
+            EQ_HEIGHTS[i],
+            3,
+            color);
+
+        x += EQ_BAR_W + EQ_GAP;
+    }
+
+    // Title in the large vector font, precisely centered.
+    drawCenteredVectorText(
+        100,
+        "Music Player",
+        &FreeSansBold24pt7b,
+        SPLASH_CREAM);
+
+    // Accent rule under the title.
+    constexpr int RULE_W = 96;
+    constexpr int RULE_H = 3;
+
+    _display.fillRect(
+        (SCREEN_W - RULE_W) / 2,
+        112,
+        RULE_W,
+        RULE_H,
+        SPLASH_Y_AMBER);
+
+    // Firmware version, top-right corner, dim.
+    _display.setFont(&FreeSans9pt7b);
+    _display.setTextSize(1);
+    _display.setTextColor(FRAME);
+
+    int16_t gx = 0;
+    int16_t gy = 0;
+    uint16_t gw = 0;
+    uint16_t gh = 0;
+
+    _display.getTextBounds(
+        FIRMWARE_VERSION,
+        0,
+        0,
+        &gx,
+        &gy,
+        &gw,
+        &gh);
+
+    _display.setCursor(SCREEN_W - 10 - gw, 20);
+    _display.print(FIRMWARE_VERSION);
+
+    // Restore the classic font for all later text.
+    _display.setFont(nullptr);
+
+    // Boot progress bar (filled by showBootMessage()).
     _display.drawRoundRect(
         18,
         145,
@@ -168,7 +260,7 @@ void DisplayManager::showBootMessage(const char* msg)
         BG);
 
     _display.setTextSize(2);
-    _display.setTextColor(ACCENT);
+    _display.setTextColor(SPLASH_Y_AMBER);
 
     _display.setCursor(20,118);
     _display.print(msg);
@@ -178,7 +270,7 @@ void DisplayManager::showBootMessage(const char* msg)
         147,
         s_bootProgress * 280 / 100,
         6,
-        BAR);
+        SPLASH_YELLOW);
 }
 
 void DisplayManager::showError(
@@ -187,24 +279,39 @@ void DisplayManager::showError(
 {
     _errorScreen = true;
 
-    _display.fillScreen(ST77XX_RED);
+    _display.fillScreen(BG);
 
-    _display.setTextColor(ST77XX_WHITE);
+    // Alert frame keeps the splash design language while the red
+    // outline marks the screen as an error state.
+    _display.drawRoundRect(
+        4,
+        4,
+        SCREEN_W - 8,
+        SCREEN_H - 8,
+        8,
+        ST77XX_RED);
 
-    _display.setTextSize(3);
-    _display.setCursor(15,20);
-    _display.println(title);
+    drawCenteredVectorText(
+        78,
+        title,
+        &FreeSansBold18pt7b,
+        ST77XX_RED);
 
-    _display.drawLine(
-        10,
-        58,
-        310,
-        58,
-        ST77XX_WHITE);
+    constexpr int RULE_W = 60;
+    constexpr int RULE_H = 3;
 
-    _display.setTextSize(2);
-    _display.setCursor(15,78);
-    _display.println(message);
+    _display.fillRect(
+        (SCREEN_W - RULE_W) / 2,
+        92,
+        RULE_W,
+        RULE_H,
+        ST77XX_RED);
+
+    drawCenteredVectorText(
+        122,
+        message,
+        &FreeSans9pt7b,
+        FG);
 }
 
 void DisplayManager::invalidate()
@@ -227,6 +334,22 @@ void DisplayManager::update()
     if(_errorScreen || _browserActive)
         return;
 
+    // Expire a finished overlay even when nothing else marks the screen
+    // dirty (volume/repeat cards have no follow-up invalidation). A full
+    // clean repaint afterwards erases every pixel the card touched,
+    // including dead zones no individual painter owns.
+    if (_tempMessageUntil && millis() >= _tempMessageUntil)
+    {
+        _tempMessageUntil = 0;
+        _tempCardDrawn = false;
+
+        s_barFill = 0;
+        _coverDirty = true;
+        _dirty = true;
+
+        _display.fillScreen(BG);
+    }
+
     // Cheap per-second progress refresh, skipped when a full repaint or
     // overlay is pending anyway.
     if (_progressDirty && !_dirty && !_tempMessageUntil)
@@ -236,6 +359,15 @@ void DisplayManager::update()
         _progressDirty = false;
 
         return;
+    }
+
+    // Battery gauge refresh on the status row; falls through so a due
+    // progress tick is not delayed by one frame.
+    if (_batteryDirty && !_dirty && !_tempMessageUntil)
+    {
+        drawBattery();
+
+        _batteryDirty = false;
     }
 
     bool titleScrolled = false;
@@ -328,58 +460,77 @@ void DisplayManager::redraw()
 {
     if (_tempMessageUntil)
     {
-        if (millis() < _tempMessageUntil)
+        // Classify by line1+line3: when those are identical to the last
+        // paint we know only the value (line2) changed — a Vol± sweep
+        // or repeat-mode cycle — so we skip the full-screen repaint
+        // (which stalls the SD card and stutters playback) and only
+        // repaint the narrow value band.
+        char key[sizeof(_tempCardKey)];
+        snprintf(key, sizeof(key), "%s|%s", _tempLine1, _tempLine3);
+
+        const bool partial =
+            _tempCardDrawn && strcmp(key, _tempCardKey) == 0;
+
+        if (!partial)
         {
-            _display.fillScreen(ST77XX_BLACK);
-            _restorePlayerScreen = true;
+            _display.fillScreen(BG);
 
-            drawCenteredText(
-                0,
-                72,
-                _display.width(),
+            _display.drawRoundRect(
+                4, 4,
+                SCREEN_W - 8, SCREEN_H - 8,
+                8, FRAME);
+
+            drawCenteredVectorText(
+                78,
                 _tempLine1,
-                2,
-                ST77XX_WHITE);
+                &FreeSansBold18pt7b,
+                SPLASH_CREAM);
 
+            strncpy(_tempCardKey, key, sizeof(_tempCardKey) - 1);
+            _tempCardKey[sizeof(_tempCardKey) - 1] = '\0';
+            _tempCardDrawn = true;
+        }
+        else
+        {
+            // Value band only — ~4 KB of SPI writes instead of 109 KB,
+            // so the decoder can keep streaming.
+            _display.fillRect(6, 88, SCREEN_W - 12, 52, BG);
+        }
+
+        // Short values (volume level, repeat mode name) get the large
+        // vector font; long strings (track basenames) stay compact so
+        // they still fit within the screen width.
+        if (strlen(_tempLine2) <= 12)
+        {
+            drawCenteredVectorText(
+                122,
+                _tempLine2,
+                &FreeSansBold24pt7b,
+                SPLASH_YELLOW);
+        }
+        else
+        {
             drawCenteredText(
                 0,
-                102,
+                106,
                 _display.width(),
                 _tempLine2,
                 1,
-                ST77XX_YELLOW);
-
-            if (_tempLine3[0])
-            {
-                drawCenteredText(
-                    0,
-                    130,
-                    _display.width(),
-                    _tempLine3,
-                    1,
-                    ST77XX_WHITE);
-            }
-
-            return;
+                SPLASH_YELLOW);
         }
 
-        _tempMessageUntil = 0;
-
-        if (_restorePlayerScreen)
+        if (_tempLine3[0])
         {
-            // Restore the player screen incrementally: a full
-            // beginPlayerScreen() here wipes the panel black and reads as
-            // flicker when overlays fire repeatedly during auto-advance.
-            _restorePlayerScreen = false;
-
-            s_barFill = 0;
-            _coverDirty = true;
-
-            redraw();
-            _dirty = false;
-
-            return;
+            drawCenteredText(
+                0,
+                130,
+                _display.width(),
+                _tempLine3,
+                1,
+                FG);
         }
+
+        return;
     }
 
     // The album frame is only repainted when the cover changed; the rest
@@ -394,8 +545,10 @@ void DisplayManager::redraw()
     drawMetadata();
     drawProgress();
     drawStatus();
+    drawBattery();
 
     _progressDirty = false;
+    _batteryDirty = false;
 }
 
 void DisplayManager::drawAlbumFrame()
@@ -817,6 +970,106 @@ void DisplayManager::drawStatus()
     }
 }
 
+void DisplayManager::setBattery(int16_t percent,
+                                bool charging)
+{
+    if (percent == _batteryPercent &&
+        charging == _batteryCharging)
+    {
+        return;
+    }
+
+    _batteryPercent = percent;
+    _batteryCharging = charging;
+    _batteryDirty = true;
+}
+
+void DisplayManager::drawBattery()
+{
+    // Right-hand slot of the status row, clear of the repeat text.
+    constexpr int BATT_ERASE_X = 240;
+    constexpr int BATT_X = 246;
+    constexpr int BATT_W = 20;
+    constexpr int BATT_H = 9;
+    constexpr int TEXT_X = 274;
+
+    _display.fillRect(
+        BATT_ERASE_X,
+        STATUS_Y,
+        SCREEN_W - BATT_ERASE_X,
+        SCREEN_H - STATUS_Y,
+        BG);
+
+    // percent < 0: no valid sample yet, draw nothing.
+    if (_batteryPercent < 0)
+        return;
+
+    const bool low = _batteryPercent < BATTERY_LOW_PERCENT;
+    const uint16_t frameColor = low ? ST77XX_RED : FG;
+    const uint16_t fillColor = _batteryCharging ? ACCENT :
+                               (low ? ST77XX_RED : BAR);
+
+    _display.drawRect(
+        BATT_X,
+        STATUS_Y + 1,
+        BATT_W,
+        BATT_H,
+        frameColor);
+
+    // Positive terminal nub.
+    _display.fillRect(
+        BATT_X + BATT_W,
+        STATUS_Y + 3,
+        2,
+        5,
+        frameColor);
+
+    const int fillW =
+        (BATT_W - 2) * _batteryPercent / 100;
+
+    if (fillW > 0)
+    {
+        _display.fillRect(
+            BATT_X + 1,
+            STATUS_Y + 2,
+            fillW,
+            BATT_H - 2,
+            fillColor);
+    }
+
+    if (_batteryCharging)
+    {
+        // Small lightning bolt over the icon center.
+        const int cx = BATT_X + BATT_W / 2;
+
+        _display.fillTriangle(
+            cx + 1,
+            STATUS_Y + 1,
+            cx - 3,
+            STATUS_Y + 6,
+            cx,
+            STATUS_Y + 6,
+            BG);
+
+        _display.fillTriangle(
+            cx - 1,
+            STATUS_Y + 9,
+            cx + 3,
+            STATUS_Y + 4,
+            cx,
+            STATUS_Y + 4,
+            BG);
+    }
+
+    _display.setTextColor(low || _batteryCharging ? fillColor : FG);
+    _display.setTextSize(1);
+
+    _display.setCursor(TEXT_X, STATUS_Y);
+
+    _display.print(_batteryPercent);
+    _display.print('%');
+}
+
 void DisplayManager::drawTextLine(int16_t y,
                                   const char* text,
                                   uint8_t size,
@@ -1109,6 +1362,37 @@ void DisplayManager::drawCenteredText(
     _display.print(text);
 }
 
+void DisplayManager::drawCenteredVectorText(
+    int16_t baselineY,
+    const char* text,
+    const GFXfont* font,
+    uint16_t color)
+{
+    _display.setFont(font);
+    _display.setTextSize(1);
+    _display.setTextColor(color);
+
+    int16_t gx = 0;
+    int16_t gy = 0;
+    uint16_t gw = 0;
+    uint16_t gh = 0;
+
+    _display.getTextBounds(
+        text,
+        0,
+        0,
+        &gx,
+        &gy,
+        &gw,
+        &gh);
+
+    _display.setCursor((SCREEN_W - gw) / 2, baselineY);
+    _display.print(text);
+
+    // Restore the classic font for all other text.
+    _display.setFont(nullptr);
+}
+
 void DisplayManager::formatTime(
     uint32_t seconds,
     char* buffer,
@@ -1126,6 +1410,7 @@ void DisplayManager::beginPlayerScreen()
 {
     s_barFill = 0;
     _coverDirty = false;
+    _tempCardDrawn = false;
 
     _display.fillScreen(BG);
 
@@ -1181,13 +1466,7 @@ void DisplayManager::clearTemporaryMessage()
     _tempLine2[0] = '\0';
     _tempLine3[0] = '\0';
 
-    if (_restorePlayerScreen)
-    {
-        _restorePlayerScreen = false;
-        beginPlayerScreen();
-    }
-    else
-    {
-        invalidate();
-    }
+    // Full clean wipe and player chrome; track metadata refills through
+    // the regular sync/setter path afterwards.
+    beginPlayerScreen();
 }

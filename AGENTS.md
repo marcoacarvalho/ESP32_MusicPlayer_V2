@@ -25,30 +25,34 @@ Removing any of them bricks boot or breaks PSRAM allocation used by the audio de
 
 `src/main.cpp` only constructs `MusicPlayer` and calls `begin()`/`update()`. All orchestration lives in `MusicPlayer` (`MusicPlayer.cpp`), which owns these subsystems:
 
-- **AudioPlayer** — wraps the vendored `ESP32-audioI2S` lib (`lib/ESP32-audioI2S`, local copy, not a submodule). Playback from `SD`, pause/resume, volume 0–21.
-- **PlaylistManager** — mounts SD, scans `/playlists/*.m3u`, parses M3U. The playlist table and the loaded playlist's normalized track paths are **PSRAM-allocated**; `loadPlaylist()` caches tracks once and `trackPath()` serves from that cache (no per-skip .m3u re-parsing).
+- **AudioPlayer** — wraps the vendored `ESP32-audioI2S` lib (`lib/ESP32-audioI2S`, local copy, not a submodule). Playback from `SD`, pause/resume, volume 0–100 % mapped linearly onto the lib's 22-step table (step 21 = unity gain at 100 %).
+- **PlaylistManager** — mounts SD, scans `/playlists/*.m3u`, parses M3U. The playlist table is PSRAM-allocated; `scanPlaylists()` parses **every** .m3u once into per-playlist PSRAM track caches (`buildTrackCaches()`), so `loadPlaylist()`, `trackPath()` and browser navigation (`tracks()`/`trackCount(index)` borrowed views) are pure-memory operations — no SD access while audio streams.
 - **DisplayManager** — ST7789 UI, dirty-flag redraw (`_dirty` full / `_progressDirty` time strip / `_coverDirty` album frame), temporary message overlay. `_browserActive` makes the playlist browser a modal screen: player redraws and overlays are suppressed until it closes. The codec badge uses vector fonts (`FreeSansBold9pt7b`/`FreeSans9pt7b`); any code that sets a custom font must restore the default with `setFont(nullptr)` afterwards, or all later text renders wrong.
 - **ButtonManager** — debounce + click/long-press/repeat events into a small event queue. Auto-repeat is enabled **only** for Vol± (Next/Prev long-presses fire once).
 - **CoverArt** — extracts embedded art from the FLAC `PICTURE` metadata block and from ID3v2 `APIC` frames (MP3; v2.2/2.3/2.4), skipping any ID3v2 tag prepended to a FLAC stream, then JPEG-decodes into a PSRAM-backed RGB565 canvas. `JPEGDEC` decodes baseline JPEG only; `CoverArt::jpegSofType()` sniffs the SOF marker right after the PSRAM read and logs `[CoverArt] unsupported JPEG (SOF 0x..): <file>` instead of attempting a doomed decode. The `JPEGDEC` object must stay file-scope/static: its ~6KB internal buffers overflow the loopTask stack otherwise.
 - **SettingsManager** — persists volume/playlist/track/repeat mode via NVS `Preferences`.
+- **PowerManager** — battery gauge + charger-present detection for the LX-LCBST power board (see Pinout doc for dividers). Samples every 5 s with oversampling + EMA smoothing; `isCritical()` requires 3 consecutive sub-threshold readings so SD-read voltage sags can't trip it. Critical level → `MusicPlayer::powerCriticalShutdown()`: stop audio, flush settings, error screen, deep sleep (no wake source = off). Battery icon lives in the status row's right slot (`drawBattery()`); percent < 0 (not yet sampled) hides it.
 
 ## Button map
 
 | Button | GPIO | Click | Long-press |
 |---|---|---|---|
-| Play | 18 | play/pause; restarts track if stopped | cycles repeat None → One → Playlist → All |
-| Next | 17 | next track | toggles two-pane playlist browser |
-| Prev | 16 | previous track | previous track (same as click) |
-| Vol+ | 15 | louder | auto-repeat louder |
-| Vol− | 14 | quieter | auto-repeat quieter |
+| Play | 14 | play/pause; restarts track if stopped | cycles repeat None → One → Playlist → All |
+| Next | 18 | next track | toggles two-pane playlist browser |
+| Prev | 17 | previous track | previous track (same as click) |
+| Vol+ | 16 | louder | auto-repeat louder |
+| Vol− | 15 | quieter | auto-repeat quieter |
 
-Browser controls: Vol± move the playlist pane (with repeat sweep), Next/Prev clicks move the track cursor, Play loads the highlighted playlist and plays its highlighted track, Next long-press exits.
+Browser controls: Vol+ moves the playlist pane up, Vol− down (both with repeat sweep), Next/Prev clicks move the track cursor, Play loads the highlighted playlist and plays its highlighted track, Next long-press exits.
 
 ## Hardware conventions
 
 - **All pins live in `include/Globals.h`.** Never hardcode GPIOs elsewhere. Full wiring table: `ESP32-S3_N16R8_Pinout.md`.
 - TFT and SD share one SPI bus (SCK=12, MOSI=11, MISO=13); each has its own CS. TFT runs at 27MHz (`setSPISpeed`) because 40MHz caused pixel corruption while streaming from SD on the shared bus.
 - Display is initialized as 170×320 portrait then `setRotation(1)` → logical screen is **320×170 landscape**. All layout coordinates are hardcoded pixels in the anonymous namespace at the top of `DisplayManager.cpp`.
+- Power board is an **LX-LCBST** (TP4056 charger + adjustable boost): OUT must be preset to 5.00 V *before* connecting the devkit; the charger-present sense taps IN+ (input side), never the boost output — OUT stays 5 V whether or not USB power is present. GPIO1 reserved for future BT-TX enable, GPIO2 battery ADC, GPIO42 charger sense.
+- While charging, the battery terminal sits at CV voltage, so the gauge reads ~full — that is expected, not a sensor fault.
+- Both power-sense inputs tolerate being unwired: `PowerManager` detects a floating battery ADC each sample (internal pull-up vs pull-down delta ≥ ~2.4 V means nothing is wired) and disables the gauge (`percent = -1`, widget hidden, critical path disarmed); the charger-present pin is pulldown-biased so unwired reads "not charging". A wired-but-then-lost sense line logs `[Power] battery sense floating, gauge disabled` once.
 
 ## Audio-library callback pattern
 
@@ -60,6 +64,7 @@ The audio lib calls weak global C functions (`audio_id3data`, `audio_showstreamt
 - Repeat mode is persisted in NVS and restored on boot; long-pressing Play cycles None → One → Playlist → All. In **All** mode skipping is playlist-centric: dead tracks are skipped only within the current playlist, other playlists are entered at their boundary; when the scan circles back to the starting playlist it gets one extra full pass before giving up (`MusicPlayer::scanRepeatAll()`).
 - Auto-advance (EOF/boot restore) suppresses "Track unavailable" overlays via `_autoAdvancing`; manual skips keep them.
 - `RepeatMode::One` only auto-repeats a track that survived `MIN_REPEAT_ONE_PLAYTIME_MS`, so broken files are skipped instead of looped.
+- Volume is persisted as percent under NVS key `volpct`; the legacy 0–21 `volume` key is auto-migrated to percent on first boot after an upgrade.
 - The on-device FatFS **cannot open paths containing non-ASCII UTF-8 characters** (`Titãs`, en-dashes, mojibake like `FranÃ§ois`) even when the file exists — `SD.exists()` returns false. Stick layouts must therefore be ASCII-only (the pendrive.py sync script enforces this). When playback fails to start, AudioPlayer logs `[Play] connecttoFS failed: <path> (exists=N open=N)`: `exists=0` means invisible to FatFS (bad path), otherwise the decoder rejected the file.
 - The vendored audio lib rejects FLAC streams whose STREAMINFO `maxFrameSize` exceeds the input-buffer block size (`m_frameSizeFLAC`, raised from the stock 16 KB to 32 KB in `Audio.h` because real-world rips reach ~17.5 KB — they fail with `FLAC maxFrameSize too large!`). `m_resBuffSizePSRAM` **must stay ≥ `m_frameSizeFLAC`**: it is the overrun tail that `getReadPtr()`'s ring-wrap memcpy writes into; shrinking it below the frame size corrupts the PSRAM heap and breaks all playback.
 

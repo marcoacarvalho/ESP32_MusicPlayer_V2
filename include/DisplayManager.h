@@ -66,6 +66,10 @@ public:
     void setState(PlayerState state);
     void setRepeatMode(RepeatMode mode);
 
+    // Battery gauge for the status row; percent < 0 hides the widget.
+    void setBattery(int16_t percent,
+                    bool charging);
+
     void invalidate();
 
     // Modal playlist browser (two panes). Painted immediately; the
@@ -105,6 +109,7 @@ private:
     void drawMetadata();
     void drawProgress();
     void drawStatus();
+    void drawBattery();
     void drawTextLine(int16_t y,
                       const char* text,
                       uint8_t size,
@@ -120,6 +125,14 @@ private:
         int16_t w,
         const char* text,
         uint8_t size,
+        uint16_t color);
+
+    // Centers a single line in the given vector font at the given
+    // baseline and restores the classic font afterwards.
+    void drawCenteredVectorText(
+        int16_t baselineY,
+        const char* text,
+        const GFXfont* font,
         uint16_t color);
 
     void formatTime(
@@ -154,10 +167,15 @@ private:
     PlayerState _state;
     RepeatMode _repeatMode;
 
+    int16_t _batteryPercent = -1;
+    bool _batteryCharging = false;
+    bool _batteryDirty = false;
+
     bool _dirty;
     bool _progressDirty = false;
-    bool _restorePlayerScreen;
     bool _browserActive = false;
+    bool _tempCardDrawn = false;
+    char _tempCardKey[48] = {0};
     bool _browserValid = false;
     BrowserPane _drawnLeft = {};
     BrowserPane _drawnRight = {};

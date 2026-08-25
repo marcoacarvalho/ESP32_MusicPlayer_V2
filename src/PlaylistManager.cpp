@@ -56,6 +56,8 @@ namespace
 PlaylistManager::PlaylistManager() :
     _playlists(nullptr),
     _playlistCount(0),
+    _trackCaches(nullptr),
+    _trackCacheCounts(nullptr),
     _loadedTracks(nullptr),
     _trackCount(0),
     _currentPlaylist(0),
@@ -118,6 +120,11 @@ bool PlaylistManager::scanPlaylists()
 
     sortPlaylists();
 
+    // Parse every .m3u once up front (a few hundred KB of PSRAM for a
+    // realistic card) so browsing and loading never touch the SD card
+    // while audio streams from it.
+    buildTrackCaches();
+
     return (_playlistCount > 0);
 }
 
@@ -174,12 +181,9 @@ bool PlaylistManager::loadPlaylist(uint16_t index)
 
     _currentPlaylist = index;
 
-    // Parse once and cache; trackPath() serves from this buffer.
-    free(_loadedTracks);
-    _loadedTracks = nullptr;
-    _trackCount = 0;
-
-    _trackCount = readTrackList(index, &_loadedTracks);
+    // Serve from the pre-parsed cache; nothing is read from SD here.
+    _loadedTracks = _trackCaches ? _trackCaches[index] : nullptr;
+    _trackCount = _trackCacheCounts ? _trackCacheCounts[index] : 0;
 
     return (_trackCount > 0);
 }
@@ -201,8 +205,8 @@ uint16_t PlaylistManager::playlistCount() const
     return _playlistCount;
 }
 
-uint16_t PlaylistManager::readTrackList(uint16_t playlistIndex,
-                                        TrackEntry** entries) const
+uint16_t PlaylistManager::parseTrackList(uint16_t playlistIndex,
+                                         TrackEntry** entries) const
 {
     *entries = nullptr;
 
@@ -326,4 +330,63 @@ uint16_t PlaylistManager::trackCount() const
 uint16_t PlaylistManager::currentPlaylistIndex() const
 {
     return _currentPlaylist;
+}
+
+void PlaylistManager::buildTrackCaches()
+{
+    if (_trackCaches)
+    {
+        // Re-scan: release the previous per-playlist buffers first.
+        for (uint16_t i = 0; i < _playlistCount; ++i)
+            free(_trackCaches[i]);
+    }
+    else
+    {
+        _trackCaches = static_cast<TrackEntry**>(
+            heap_caps_calloc(
+                MAX_PLAYLISTS,
+                sizeof(TrackEntry*),
+                MALLOC_CAP_SPIRAM));
+
+        _trackCacheCounts = static_cast<uint16_t*>(
+            calloc(MAX_PLAYLISTS, sizeof(uint16_t)));
+
+        if (!_trackCaches || !_trackCacheCounts)
+        {
+            free(_trackCacheCounts);
+            _trackCacheCounts = nullptr;
+
+            heap_caps_free(_trackCaches);
+            _trackCaches = nullptr;
+
+            return;
+        }
+    }
+
+    for (uint16_t i = 0; i < _playlistCount; ++i)
+    {
+        TrackEntry* list = nullptr;
+
+        const uint16_t count = parseTrackList(i, &list);
+
+        _trackCaches[i] = list;
+        _trackCacheCounts[i] = count;
+    }
+}
+
+PlaylistManager::TrackEntry*
+PlaylistManager::tracks(uint16_t playlistIndex)
+{
+    if (playlistIndex >= _playlistCount || !_trackCaches)
+        return nullptr;
+
+    return _trackCaches[playlistIndex];
+}
+
+uint16_t PlaylistManager::trackCount(uint16_t playlistIndex) const
+{
+    if (playlistIndex >= _playlistCount || !_trackCacheCounts)
+        return 0;
+
+    return _trackCacheCounts[playlistIndex];
 }

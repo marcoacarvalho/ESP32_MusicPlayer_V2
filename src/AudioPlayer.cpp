@@ -156,7 +156,11 @@ void AudioPlayer::resume()
 void AudioPlayer::setVolume(uint8_t volume)
 {
     _volume = Utils::clamp<uint8_t>(volume, MIN_VOLUME, MAX_VOLUME);
-    _audio.setVolume(_volume);
+
+    // UI percent -> internal decoder step (step 21 = unity gain).
+    _audio.setVolume(
+        static_cast<uint8_t>(
+            _volume * DECODER_VOLUME_STEPS / MAX_VOLUME));
 }
 
 uint8_t AudioPlayer::volume() const

@@ -22,10 +22,33 @@ void SettingsManager::end()
 
 void SettingsManager::load()
 {
-    _volume = Utils::clamp<uint8_t>(
-        _preferences.getUChar(PREF_VOLUME, DEFAULT_VOLUME),
-        MIN_VOLUME,
-        MAX_VOLUME);
+    // Volume is stored as percent since the 0-100 remap. Devices
+    // upgraded from firmware with the old 0-21 scale are migrated once:
+    // their legacy step value converts to the nearest percent.
+    if (_preferences.isKey(PREF_VOL_PERCENT))
+    {
+        _volume = Utils::clamp<uint8_t>(
+            _preferences.getUChar(PREF_VOL_PERCENT, DEFAULT_VOLUME),
+            MIN_VOLUME,
+            MAX_VOLUME);
+    }
+    else if (_preferences.isKey(PREF_VOLUME))
+    {
+        uint8_t step = _preferences.getUChar(
+            PREF_VOLUME,
+            DECODER_VOLUME_STEPS);
+
+        if (step > DECODER_VOLUME_STEPS)
+            step = DECODER_VOLUME_STEPS;
+
+        _volume = static_cast<uint8_t>(
+            (step * MAX_VOLUME + DECODER_VOLUME_STEPS / 2) /
+            DECODER_VOLUME_STEPS);
+    }
+    else
+    {
+        _volume = DEFAULT_VOLUME;
+    }
 
     _playlistIndex = _preferences.getUShort(PREF_PLAYLIST, 0);
     _trackIndex = _preferences.getUShort(PREF_TRACK, 0);
@@ -42,7 +65,7 @@ void SettingsManager::load()
 
 void SettingsManager::save()
 {
-    _preferences.putUChar(PREF_VOLUME, _volume);
+    _preferences.putUChar(PREF_VOL_PERCENT, _volume);
     _preferences.putUShort(PREF_PLAYLIST, _playlistIndex);
     _preferences.putUShort(PREF_TRACK, _trackIndex);
     _preferences.putUChar(

@@ -10,6 +10,7 @@
 #include "Globals.h"
 #include "MetaData.h"
 #include "PlaylistManager.h"
+#include "PowerManager.h"
 #include "SettingsManager.h"
 
 class MusicPlayer
@@ -51,7 +52,17 @@ private:
 
     void cycleRepeatMode();
 
+    // Full-screen volume card; re-armed per key event so auto-repeat
+    // holds it on screen.
+    void showVolumeOverlay();
+
     void markSettingsDirty();
+
+    // Battery gauge updates, low-battery warning and the critical-level
+    // shutdown path.
+    void handlePower();
+
+    [[noreturn]] void powerCriticalShutdown();
 
     void handleButtons();
 
@@ -93,6 +104,11 @@ private:
     DisplayManager _display;
     ButtonManager _buttons;
     SettingsManager _settings;
+    PowerManager _power;
+
+    // Set when the low-battery overlay has been shown, so it appears
+    // once per discharge instead of on every sample.
+    bool _batteryLowWarned = false;
 
     uint16_t _currentTrack;
 };

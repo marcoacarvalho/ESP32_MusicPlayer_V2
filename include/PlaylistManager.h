@@ -38,11 +38,12 @@ public:
                    char* path,
                    size_t size) const;
 
-    // Reads and normalizes every track path of ANY playlist (not just the
-    // loaded one) into a heap buffer the caller must free(). Lets the
-    // browser preview playlists without changing playback state.
-    uint16_t readTrackList(uint16_t playlistIndex,
-                           TrackEntry** entries) const;
+    // Borrowed view into the PSRAM cache of the given playlist's
+    // normalized track paths; nullptr when the playlist is missing or
+    // empty. Valid until reboot, never owned by the caller.
+    TrackEntry* tracks(uint16_t playlistIndex);
+
+    uint16_t trackCount(uint16_t playlistIndex) const;
 
     uint16_t currentPlaylistIndex() const;
 
@@ -51,13 +52,23 @@ private:
 
     void sortPlaylists();
 
+    void buildTrackCaches();
+
+    uint16_t parseTrackList(uint16_t playlistIndex,
+                            TrackEntry** entries) const;
+
     // PSRAM-allocated table of playlist metadata.
     PlaylistEntry* _playlists;
 
     uint16_t _playlistCount;
 
-    // Normalized track paths of the loaded playlist (PSRAM), so playback
-    // and skipping never re-parse the .m3u file.
+    // Per-playlist normalized track paths (PSRAM), parsed once during
+    // scanPlaylists(). Playback, skipping and browser navigation are
+    // pure-memory operations afterwards.
+    TrackEntry** _trackCaches;
+    uint16_t* _trackCacheCounts;
+
+    // Borrowed pointer into _trackCaches for the loaded playlist.
     TrackEntry* _loadedTracks;
 
     uint16_t _trackCount;

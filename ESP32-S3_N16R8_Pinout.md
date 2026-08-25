@@ -58,11 +58,11 @@ Enable the ESP32 internal pull-up resistors.
 
 | Function | GPIO |
 |----------|------|
-| Play / Pause | GPIO18 |
-| Next Track | GPIO17 |
-| Previous Track | GPIO16 |
-| Volume + | GPIO15 |
-| Volume - | GPIO14 |
+| Play / Pause | GPIO14 |
+| Next Track | GPIO18 |
+| Previous Track | GPIO17 |
+| Volume + | GPIO16 |
+| Volume - | GPIO15 |
 
 ---
 
@@ -95,6 +95,33 @@ Enable the ESP32 internal pull-up resistors.
 | MicroSD | 3.3V |
 
 All grounds must be connected together.
+
+---
+
+# Battery Power (LX-LCBST charger + boost board)
+
+Single 3.7V Li-ion cell (18650/polymer), charged via the module's USB-C
+input; boost output feeds the devkit 5V pin.
+
+## LX-LCBST Connections
+
+| LX-LCBST | Connects to |
+|-----------|-------------|
+| B+ / B− | Battery + / − |
+| IN+ / IN− (back pads) | USB-C charger input 5 V |
+| OUT+ / OUT− | DevKit **5V pin** and GND (**trimmer must be preset to 5.00 V before first power-up**) |
+
+Use the board variant **with discharge protection** unless the bare cell
+has its own protection PCB. Never short the `T` pad on protected variants.
+
+## Monitoring Lines
+
+| Sense line | ESP32-S3 GPIO | Divider |
+|-------------|---------------|---------|
+| Battery terminal (B+) | GPIO2 (ADC) | 100k top / 100k bottom → ratio 2.0 |
+| Charger present (IN+) | GPIO42 (digital) | 68k top / 100k bottom |
+
+GPIO1 stays reserved for a future Bluetooth-TX enable.
 
 ---
 

@@ -25,11 +25,11 @@ constexpr uint8_t PIN_I2S_LRC  = 6;
 constexpr uint8_t PIN_I2S_DOUT = 7;
 
 // Buttons
-constexpr uint8_t PIN_BTN_PLAY     = 18;
-constexpr uint8_t PIN_BTN_NEXT     = 17;
-constexpr uint8_t PIN_BTN_PREV     = 16;
-constexpr uint8_t PIN_BTN_VOL_UP   = 15;
-constexpr uint8_t PIN_BTN_VOL_DOWN = 14;
+constexpr uint8_t PIN_BTN_PLAY     = 14;
+constexpr uint8_t PIN_BTN_NEXT     = 18;
+constexpr uint8_t PIN_BTN_PREV     = 17;
+constexpr uint8_t PIN_BTN_VOL_UP   = 16;
+constexpr uint8_t PIN_BTN_VOL_DOWN = 15;
 
 // -----------------------------------------------------------------------------
 // TFT Display
@@ -43,6 +43,12 @@ constexpr uint16_t TFT_HEIGHT = 320;
 // -----------------------------------------------------------------------------
 
 constexpr const char PLAYLIST_DIRECTORY[] = "/playlists";
+
+// -----------------------------------------------------------------------------
+// Firmware identity
+// -----------------------------------------------------------------------------
+
+constexpr const char FIRMWARE_VERSION[] = "v1.0";
 
 // -----------------------------------------------------------------------------
 // Limits
@@ -64,9 +70,39 @@ constexpr size_t MAX_LINE_LENGTH     = 512;
 // Audio
 // -----------------------------------------------------------------------------
 
-constexpr uint8_t DEFAULT_VOLUME = 12;
+// Volume lives on a user-friendly 0–100% scale; it maps linearly onto
+// the vendored decoder's fixed table of 22 steps (step 21 = unity gain,
+// so 100% is full output, not a boost).
+constexpr uint8_t DEFAULT_VOLUME = 50;
 constexpr uint8_t MIN_VOLUME     = 0;
-constexpr uint8_t MAX_VOLUME     = 21;
+constexpr uint8_t MAX_VOLUME     = 100;
+
+constexpr uint8_t DECODER_VOLUME_STEPS = 21;
+
+// -----------------------------------------------------------------------------
+// Power monitoring (LX-LCBST charger + boost board)
+// -----------------------------------------------------------------------------
+
+// Battery terminal voltage sense: BAT+ through a 100k/100k resistor
+// divider, so the pin never sees more than 2.1 V.
+constexpr uint8_t PIN_BATTERY_ADC = 2;
+
+// Charger-present sense: LX-LCBST IN+ (charger input side, NOT the boost
+// output) through a 68k/100k divider, giving ~2.9 V logic high.
+constexpr uint8_t PIN_POWER_SENSE = 42;
+
+// (Rtop + Rbottom) / Rbottom of the battery sense divider.
+constexpr float BATTERY_DIVIDER_RATIO = 2.0f;
+
+constexpr uint32_t BATTERY_SAMPLE_INTERVAL_MS = 5000;
+
+// The battery must read below the critical threshold for this many
+// consecutive samples before shutting down, so brief SD-read voltage
+// sags cannot trip it.
+constexpr uint8_t BATTERY_CRITICAL_SAMPLES = 3;
+
+constexpr uint8_t BATTERY_LOW_PERCENT      = 15;
+constexpr uint8_t BATTERY_CRITICAL_PERCENT = 5;
 
 // -----------------------------------------------------------------------------
 // Button timing
@@ -90,6 +126,7 @@ constexpr uint32_t SCROLL_INTERVAL_MS = 120;
 
 constexpr const char PREF_NAMESPACE[]   = "player";
 constexpr const char PREF_VOLUME[]      = "volume";
+constexpr const char PREF_VOL_PERCENT[] = "volpct";
 constexpr const char PREF_PLAYLIST[]    = "playlist";
 constexpr const char PREF_TRACK[]       = "track";
 constexpr const char PREF_REPEAT_MODE[] = "repeat";
