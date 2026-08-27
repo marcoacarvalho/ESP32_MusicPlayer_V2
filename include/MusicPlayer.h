@@ -47,6 +47,32 @@ private:
 
     bool scanRepeatAll(int direction);
 
+    // Random (no-repeat) playback. ShufflePlaylist randomizes within the
+    // current playlist; ShuffleAll shuffles globally across every track
+    // on the card. The played-set + history are RAM-only (restart fresh
+    // on reboot / re-entry).
+    bool pickRandomTrack();
+
+    void resetShuffleState();
+    bool isShuffleMode() const;
+
+    // Global flat index space over all tracks across all playlists:
+    // [0, globalTrackCount). Maps a global index back to its playlist
+    // and in-playlist track index.
+    uint32_t globalTrackCount() const;
+    bool globalToTrack(uint32_t globalIndex,
+                       uint16_t& playlist,
+                       uint16_t& track) const;
+
+    uint8_t* _playedBits = nullptr;   // PSRAM bitmap, bit i = global track i played
+    uint32_t _playedBitsCapacity = 0; // bits allocated
+    uint32_t _playedCount = 0;        // tracks played this session
+
+    uint32_t* _playHistory = nullptr; // PSRAM stack of global indices (last = most recent)
+    uint32_t _playHistoryCapacity = 0;
+    uint32_t _playHistoryLen = 0;
+    uint32_t _historyCursor = 0;      // position for Previous stepping
+
     void showTrackUnavailable(const char* path);
 
     void stopPlaybackUI();

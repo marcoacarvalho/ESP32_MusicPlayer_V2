@@ -125,16 +125,30 @@ bool MusicPlayer::begin()
             if (_currentTrack >= _playlists.trackCount())
                 _currentTrack = 0;
 
-            // Grab the saved position before playTrack() resets it to 0.
-            uint32_t savedPos = _settings.trackPosition();
+            if (isShuffleMode())
+            {
+                // A shuffle session restarts fresh on boot: no track /
+                // position resume, and a new no-repeat session begins.
+                resetShuffleState();
 
-            if (!playTrack(_currentTrack))
-            {
-                playNext();
+                _autoAdvancing = true;
+                if (!pickRandomTrack())
+                    stopPlaybackUI();
+                _autoAdvancing = false;
             }
-            else if (savedPos > 0)
+            else
             {
-                _pendingSeek = savedPos;
+                // Grab the saved position before playTrack() resets it to 0.
+                uint32_t savedPos = _settings.trackPosition();
+
+                if (!playTrack(_currentTrack))
+                {
+                    playNext();
+                }
+                else if (savedPos > 0)
+                {
+                    _pendingSeek = savedPos;
+                }
             }
         }
         else
@@ -317,11 +331,19 @@ bool MusicPlayer::playTrack(uint16_t index)
             _audio.setReplayGainDb(tags.replayGainDb);
     }
 
-    _settings.setTrackIndex(_currentTrack);
-    _settings.setPlaylistIndex(_playlists.currentPlaylistIndex());
-    _settings.setTrackPosition(0);
-    _settings.save();
-    _settingsDirty = false;
+    // Persist the resume point for sequential modes. In shuffle modes the
+    // track/position are meaningless (each session starts fresh), so skip
+    // the synchronous NVS flash write — every shuffle skip otherwise hammers
+    // flash, and the cache-disable during the write is a documented source of
+    // PSRAM cache-error crashes on the S3.
+    if (!isShuffleMode())
+    {
+        _settings.setTrackIndex(_currentTrack);
+        _settings.setPlaylistIndex(_playlists.currentPlaylistIndex());
+        _settings.setTrackPosition(0);
+        _settings.save();
+        _settingsDirty = false;
+    }
 
     _display.setState(PlayerState::Playing);
 
@@ -421,6 +443,228 @@ bool MusicPlayer::scanRepeatAll(int direction)
     }
 }
 
+// ---------------------------------------------------------------------------
+// Random (no-repeat) playback helpers
+// ---------------------------------------------------------------------------
+
+uint32_t MusicPlayer::globalTrackCount() const
+{
+    uint32_t total = 0;
+
+    for (uint16_t i = 0; i < _playlists.playlistCount(); ++i)
+        total += _playlists.trackCount(i);
+
+    return total;
+}
+
+bool MusicPlayer::globalToTrack(uint32_t globalIndex,
+                                uint16_t& playlist,
+                                uint16_t& track) const
+{
+    uint32_t offset = 0;
+
+    for (uint16_t i = 0; i < _playlists.playlistCount(); ++i)
+    {
+        const uint32_t count = _playlists.trackCount(i);
+
+        if (globalIndex < offset + count)
+        {
+            playlist = i;
+            track = static_cast<uint16_t>(globalIndex - offset);
+            return true;
+        }
+
+        offset += count;
+    }
+
+    return false;
+}
+
+bool MusicPlayer::isShuffleMode() const
+{
+    const RepeatMode mode = _settings.repeatMode();
+
+    return mode == RepeatMode::ShufflePlaylist ||
+           mode == RepeatMode::ShuffleAll;
+}
+
+void MusicPlayer::resetShuffleState()
+{
+    if (_playedBits)
+    {
+        heap_caps_free(_playedBits);
+        _playedBits = nullptr;
+    }
+
+    if (_playHistory)
+    {
+        heap_caps_free(_playHistory);
+        _playHistory = nullptr;
+    }
+
+    _playedBitsCapacity = 0;
+    _playedCount = 0;
+    _playHistoryCapacity = 0;
+    _playHistoryLen = 0;
+    _historyCursor = 0;
+
+    if (!isShuffleMode())
+        return;
+
+    // Bitmap over the global flat track space.
+    const uint32_t total = globalTrackCount();
+
+    if (total == 0)
+        return;
+
+    _playedBitsCapacity = total;
+    const uint32_t bytes = (total + 7) / 8;
+    _playedBits = static_cast<uint8_t*>(
+        heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+
+    if (!_playedBits)
+    {
+        _playedBitsCapacity = 0;
+        return;
+    }
+
+    memset(_playedBits, 0, bytes);
+
+    // History sized to the playlist cache ceiling; it only records
+    // played tracks so modest size is plenty.
+    const uint32_t hist = total;
+    _playHistoryCapacity = hist;
+    _playHistory = static_cast<uint32_t*>(
+        heap_caps_malloc(hist * sizeof(uint32_t),
+                         MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT));
+
+    if (!_playHistory)
+        _playHistoryCapacity = 0;
+}
+
+// Picks and starts an unplayed track for the current shuffle scope.
+// Returns false when the scope is exhausted (no unplayed candidates) or
+// every candidate turned out unplayable.
+bool MusicPlayer::pickRandomTrack()
+{
+    const RepeatMode mode = _settings.repeatMode();
+
+    if (mode != RepeatMode::ShufflePlaylist &&
+        mode != RepeatMode::ShuffleAll)
+    {
+        return false;
+    }
+
+    if (!_playedBits)
+        return false;
+
+    const uint32_t total = globalTrackCount();
+
+    if (total == 0)
+        return false;
+
+    // Scope: [begin, end) in global index space.
+    uint32_t begin = 0;
+    uint32_t end = total;
+
+    if (mode == RepeatMode::ShufflePlaylist)
+    {
+        const uint16_t cur = _playlists.currentPlaylistIndex();
+        uint32_t offset = 0;
+
+        for (uint16_t i = 0; i < cur; ++i)
+            offset += _playlists.trackCount(i);
+
+        const uint32_t len = _playlists.trackCount(cur);
+        begin = offset;
+        end = offset + len;
+
+        if (len == 0)
+            return false;
+    }
+
+    // Keep picking until a playable track is found; unplayable files are
+    // marked and skipped, so a broken file is never retried forever.
+    for (;;)
+    {
+        // Count unplayed candidates in scope.
+        uint32_t candidates = 0;
+
+        for (uint32_t g = begin; g < end; ++g)
+        {
+            if (!(_playedBits[g >> 3] & (1u << (g & 7))))
+                ++candidates;
+        }
+
+        if (candidates == 0)
+            return false; // exhausted
+
+        const uint32_t pick = random(candidates);
+
+        // Scan to the pick-th unplayed track.
+        uint32_t n = 0;
+        uint32_t chosen = 0;
+
+        for (uint32_t g = begin; g < end; ++g)
+        {
+            if (_playedBits[g >> 3] & (1u << (g & 7)))
+                continue;
+
+            if (n == pick)
+            {
+                chosen = g;
+                break;
+            }
+
+            ++n;
+        }
+
+        // Lock the chosen global track as played (even if it turns out
+        // unplayable below).
+        _playedBits[chosen >> 3] |= (1u << (chosen & 7));
+        ++_playedCount;
+
+        Serial.printf("[Shuffle] picked g=%lu played=%lu/%lu (scope %lu..%lu)\n",
+                      (unsigned long)chosen,
+                      (unsigned long)_playedCount,
+                      (unsigned long)(end - begin),
+                      (unsigned long)begin,
+                      (unsigned long)end);
+
+        // Record history.
+        if (_playHistory && _playHistoryLen < _playHistoryCapacity)
+        {
+            _playHistory[_playHistoryLen++] = chosen;
+            _historyCursor = _playHistoryLen;
+        }
+
+        // Map to playlist/track and load the owning playlist if needed.
+        uint16_t playlist = 0;
+        uint16_t track = 0;
+
+        if (!globalToTrack(chosen, playlist, track))
+            return false;
+
+        if (_playlists.currentPlaylistIndex() != playlist &&
+            !_playlists.loadPlaylist(playlist))
+        {
+            return false;
+        }
+
+        if (playTrack(track))
+            return true;
+
+        // Unplayable file: unwind this attempt and retry.
+        _playedCount--;
+
+        if (_playHistoryLen > 0)
+            --_playHistoryLen;
+
+        if (_historyCursor > _playHistoryLen)
+            _historyCursor = _playHistoryLen;
+    }
+}
+
 void MusicPlayer::playNext(bool endOfTrack)
 {
     const RepeatMode mode = _settings.repeatMode();
@@ -443,6 +687,21 @@ void MusicPlayer::playNext(bool endOfTrack)
 
     if (playlistCount == 0)
         return;
+
+    // Shuffle modes: advance to a random unplayed track; stop once every
+    // track in scope has been played (never repeat, never loop around).
+    if (mode == RepeatMode::ShufflePlaylist ||
+        mode == RepeatMode::ShuffleAll)
+    {
+        if (!pickRandomTrack())
+        {
+            Serial.println("[Shuffle] scope exhausted, stopping");
+            stopPlaybackUI();
+            resetShuffleState();
+        }
+
+        return;
+    }
 
     if (mode == RepeatMode::All)
     {
@@ -501,6 +760,48 @@ void MusicPlayer::playPrevious()
 
     if (playlistCount == 0)
         return;
+
+    // Shuffle modes: step back through the played history (Previous).
+    // The current track is the last history entry; rewinding replays
+    // the one before it.
+    if (mode == RepeatMode::ShufflePlaylist ||
+        mode == RepeatMode::ShuffleAll)
+    {
+        if (!_playHistory || _playHistoryLen == 0)
+        {
+            // Nothing in history yet; restart the current track.
+            if (_playlists.trackCount() > 0)
+                playTrack(_currentTrack);
+
+            return;
+        }
+
+        if (_historyCursor >= 2)
+        {
+            const uint32_t g = _playHistory[_historyCursor - 2];
+
+            uint16_t playlist = 0;
+            uint16_t track = 0;
+
+            if (globalToTrack(g, playlist, track))
+            {
+                if (_playlists.currentPlaylistIndex() != playlist)
+                    _playlists.loadPlaylist(playlist);
+
+                if (playTrack(track))
+                {
+                    _historyCursor -= 1;
+                    return;
+                }
+            }
+        }
+
+        // No earlier history (or it failed): restart the current track.
+        if (_playlists.trackCount() > 0)
+            playTrack(_currentTrack);
+
+        return;
+    }
 
     if (mode == RepeatMode::All)
     {
@@ -741,6 +1042,11 @@ void MusicPlayer::browserCommit()
     const uint16_t track =
         _browseTrack < _playlists.trackCount() ? _browseTrack : 0;
 
+    // A manually chosen playlist/track starts a fresh no-repeat session
+    // if a shuffle mode is active.
+    if (isShuffleMode())
+        resetShuffleState();
+
     playTrack(track);
 
     exitBrowser();
@@ -814,9 +1120,21 @@ void MusicPlayer::cycleRepeatMode()
             break;
 
         case RepeatMode::All:
+            _settings.setRepeatMode(RepeatMode::ShufflePlaylist);
+            break;
+
+        case RepeatMode::ShufflePlaylist:
+            _settings.setRepeatMode(RepeatMode::ShuffleAll);
+            break;
+
+        case RepeatMode::ShuffleAll:
             _settings.setRepeatMode(RepeatMode::None);
             break;
     }
+
+    // Starting/stopping a shuffle session re-arms the no-repeat set and
+    // the play history.
+    resetShuffleState();
 
     _settings.save();
     _settingsDirty = false;
@@ -839,6 +1157,14 @@ void MusicPlayer::cycleRepeatMode()
 
         case RepeatMode::All:
             name = "ALL";
+            break;
+
+        case RepeatMode::ShufflePlaylist:
+            name = "SHUF LIST";
+            break;
+
+        case RepeatMode::ShuffleAll:
+            name = "SHUF ALL";
             break;
     }
 

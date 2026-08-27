@@ -37,7 +37,7 @@ Removing any of them bricks boot or breaks PSRAM allocation used by the audio de
 
 | Button | GPIO | Click | Long-press |
 |---|---|---|---|
-| Play | 14 | play/pause; restarts track if stopped | cycles repeat None → One → Playlist → All |
+| Play | 14 | play/pause; restarts track if stopped | cycles repeat None → One → Playlist → All → Shuffle List → Shuffle All |
 | Next | 18 | next track | toggles two-pane playlist browser |
 | Prev | 17 | previous track | previous track (same as click) |
 | Vol+ | 16 | louder | auto-repeat louder |
@@ -61,7 +61,8 @@ The audio lib calls weak global C functions (`audio_id3data`, `audio_showstreamt
 ## Known quirks
 
 - M3U track paths may be absolute, `/media/music`-prefixed, or relative (e.g. `../Artist/Album/x.flac`); `PlaylistManager::trackPath()` normalizes all of them to absolute SD paths.
-- Repeat mode is persisted in NVS and restored on boot; long-pressing Play cycles None → One → Playlist → All. In **All** mode skipping is playlist-centric: dead tracks are skipped only within the current playlist, other playlists are entered at their boundary; when the scan circles back to the starting playlist it gets one extra full pass before giving up (`MusicPlayer::scanRepeatAll()`).
+- Repeat mode is persisted in NVS and restored on boot; long-pressing Play cycles None → One → Playlist → All → Shuffle List → Shuffle All. In **All** mode skipping is playlist-centric: dead tracks are skipped only within the current playlist, other playlists are entered at their boundary; when the scan circles back to the starting playlist it gets one extra full pass before giving up (`MusicPlayer::scanRepeatAll()`).
+- **Shuffle List** randomizes within the current playlist, **Shuffle All** shuffles globally across every track on the card (playlist boundaries ignored). Both are no-repeat: every track plays once, then playback stops and the session re-arms. The played-set and play history are **RAM-only** (PSRAM bitmap over a global flat track index space with per-playlist offsets) and restart fresh on reboot/re-entry — only the mode itself is persisted. Prev steps back through the play history stack; Next picks a new random unplayed track; dead files are skipped (marked, never retried). A manual browser load re-arms the session. (`MusicPlayer::pickRandomTrack()`/`resetShuffleState()`.)
 - Auto-advance (EOF/boot restore) suppresses "Track unavailable" overlays via `_autoAdvancing`; manual skips keep them.
 - `RepeatMode::One` only auto-repeats a track that survived `MIN_REPEAT_ONE_PLAYTIME_MS`, so broken files are skipped instead of looped.
 - Volume is persisted as percent under NVS key `volpct`; the legacy 0–21 `volume` key is auto-migrated to percent on first boot after an upgrade.
@@ -69,6 +70,7 @@ The audio lib calls weak global C functions (`audio_id3data`, `audio_showstreamt
 - The on-device FatFS **cannot open paths containing non-ASCII UTF-8 characters** (`Titãs`, en-dashes, mojibake like `FranÃ§ois`) even when the file exists — `SD.exists()` returns false. Stick layouts must therefore be ASCII-only (the pendrive.py sync script enforces this). When playback fails to start, AudioPlayer logs `[Play] connecttoFS failed: <path> (exists=N open=N)`: `exists=0` means invisible to FatFS (bad path), otherwise the decoder rejected the file.
 - The vendored audio lib rejects FLAC streams whose STREAMINFO `maxFrameSize` exceeds the input-buffer block size (`m_frameSizeFLAC`, raised from the stock 16 KB to 32 KB in `Audio.h` because real-world rips reach ~17.5 KB — they fail with `FLAC maxFrameSize too large!`). `m_resBuffSizePSRAM` **must stay ≥ `m_frameSizeFLAC`**: it is the overrun tail that `getReadPtr()`'s ring-wrap memcpy writes into; shrinking it below the frame size corrupts the PSRAM heap and breaks all playback.
 - Some FLAC files are shipped with an **ID3v2 tag prepended** (~4.6 KB, carrying cover art) before the `fLaC` marker. `Audio::read_FLAC_Header()` skips that tag before requiring the marker; `FLACDecode` NULL-guards its metadata block so a bad header can never dereference NULL (which used to panic Core 1 with a Guru Meditation). Quirk: these tags claim **v2.3** (%0xxxxxxx synchsafe size field is a v2.4 convention; plain big-endian is what v2.3 spec says) yet store the size **synchsafe** anyway — `CoverArt::locatePicture()` tries both `tagEnd` interpretations when deciding whether `fLaC` follows the tag, and `MetaData.cpp` always reads the size synchsafe.
+- **Known, pre-existing crash (not fixed):** under sustained/rapid FLAC playback (easy to hit by hammering Next in any mode, more often in shuffle because skips cross playlist boundaries), Core 1 panics with a `LoadProhibited, EXCVADDR 0x6c` inside `FLACDecode()`'s `OUT_SAMPLES` loop — the decoder's global `FLACMetadataBlock` pointer is asynchronously corrupted to ~0x5c mid-decode (`numChannels` at struct offset 0x10). A defensive re-check at the top of the loop passed and the fault still hit a few instructions later, proving a concurrent actor on the other core corrupts the memory (a defensive check cannot catch it). The identical signature appeared in logs before the shuffle feature existed, so it is environmental S3 PSRAM/heap corruption, not shuffle logic. Left as-is per project decision.
 
 ## Style
 

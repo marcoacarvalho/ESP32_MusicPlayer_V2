@@ -967,6 +967,14 @@ void DisplayManager::drawStatus()
         case RepeatMode::All:
             _display.print("REP ALL");
             break;
+
+        case RepeatMode::ShufflePlaylist:
+            _display.print("REP SHUF LIST");
+            break;
+
+        case RepeatMode::ShuffleAll:
+            _display.print("REP SHUF ALL");
+            break;
     }
 }
 

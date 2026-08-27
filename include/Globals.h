@@ -141,7 +141,9 @@ enum class RepeatMode : uint8_t
     None = 0,
     One,
     Playlist,
-    All
+    All,
+    ShufflePlaylist,
+    ShuffleAll
 };
 
 enum class ButtonId : uint8_t
