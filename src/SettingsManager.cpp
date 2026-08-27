@@ -58,7 +58,7 @@ void SettingsManager::load()
         PREF_REPEAT_MODE,
         static_cast<uint8_t>(RepeatMode::None));
 
-    if (mode <= static_cast<uint8_t>(RepeatMode::All))
+    if (mode <= static_cast<uint8_t>(RepeatMode::ShuffleAll))
         _repeatMode = static_cast<RepeatMode>(mode);
     else
         _repeatMode = RepeatMode::None;
