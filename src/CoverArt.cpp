@@ -649,16 +649,56 @@ bool CoverArt::extractPicture(const char* path,
             // MP3 files (and FLACs with a prepended ID3v2 tag).
             if (id3Header(f, major, frameStart, tagEnd))
             {
-                char post[4];
-                const bool flacAfterTag =
-                    f.seek(tagEnd) &&
-                    f.read(reinterpret_cast<uint8_t*>(post), 4) == 4 &&
-                    memcmp(post, "fLaC", 4) == 0;
+                // v2.3 sizes are plain big-endian, but some files ship a
+                // synchsafe size even though the tag claims v2.3. Try the
+                // big-endian tagEnd first; if 'fLaC' does not follow it,
+                // fall back to the synchsafe interpretation (which these
+                // prepended-FLAC tags actually use).
+                uint32_t synchsafeEnd = tagEnd;
+
+                {
+                    char h[10];
+
+                    if (f.seek(0) && f.read(reinterpret_cast<uint8_t*>(h), 10) == 10)
+                    {
+                        const uint32_t sz =
+                            (static_cast<uint32_t>(h[6]) << 21) |
+                            (static_cast<uint32_t>(h[7]) << 14) |
+                            (static_cast<uint32_t>(h[8]) << 7) |
+                            h[9];
+
+                        synchsafeEnd = 10 + sz;
+                    }
+                }
+
+                bool flacAfterTag;
+                uint32_t usedEnd = tagEnd;
+
+                {
+                    char post[4];
+                    flacAfterTag =
+                        f.seek(usedEnd) &&
+                        f.read(reinterpret_cast<uint8_t*>(post), 4) == 4 &&
+                        memcmp(post, "fLaC", 4) == 0;
+                }
+
+                if (!flacAfterTag && synchsafeEnd != tagEnd)
+                {
+                    char post[4];
+
+                    if (f.seek(synchsafeEnd) &&
+                        f.read(reinterpret_cast<uint8_t*>(post), 4) == 4 &&
+                        memcmp(post, "fLaC", 4) == 0)
+                    {
+                        flacAfterTag = true;
+                        usedEnd = synchsafeEnd;
+                    }
+                }
 
                 if (flacAfterTag)
                     found = flacPictures(f, dataOffset, dataLength);
                 else
-                    found = id3Pictures(f, major, frameStart, tagEnd,
+                    found = id3Pictures(f, major, frameStart, usedEnd,
                                         f.size(), dataOffset, dataLength);
             }
         }

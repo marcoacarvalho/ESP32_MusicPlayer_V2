@@ -1318,6 +1318,21 @@ int Audio::read_FLAC_Header(uint8_t *data, size_t len) {
     }
     // - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - - -
     if(m_controlCounter == FLAC_MAGIC) { /* check MAGIC STRING */
+        // Some FLAC files are shipped with an ID3v2 tag prepended (the
+        // tag carries the cover/lyrics but is not part of the FLAC
+        // stream). Skip it before requiring the 'fLaC' marker.
+        if(specialIndexOf(data, "ID3", 4) == 0) {
+            // The whole tag is guaranteed to sit in the current 32 KB
+            // block (tags here ~4.6 KB), so consume it in one shot and
+            // re-check for the 'fLaC' marker on the next call. Do NOT
+            // set retvalue: that would make the caller consume the tag
+            // size a second time (double-advance past the marker).
+            size_t id3size = bigEndian(data + 6, 4, 7); // synchsafe size
+            id3size += 10;
+            headerSize = id3size;
+            m_controlCounter = FLAC_MAGIC; // re-check after the tag
+            return id3size;
+        }
         if(specialIndexOf(data, "fLaC", 10) != 0) {
             log_e("Magic String 'fLaC' not found in header");
             stopSong();

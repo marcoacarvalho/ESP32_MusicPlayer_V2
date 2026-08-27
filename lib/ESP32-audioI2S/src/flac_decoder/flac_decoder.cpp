@@ -206,6 +206,16 @@ int FLACparseOggHeader(unsigned char *buf){
 //----------------------------------------------------------------------------------------------------------------------
 int8_t FLACDecode(uint8_t *inbuf, int *bytesLeft, short *outbuf){
 
+    // A FLAC stream must carry a decoded STREAMINFO (population of
+    // FLACMetadataBlock) before any subframe/sample output. When a file
+    // has a bad header or buffers were freed between tracks, these can
+    // be NULL and the OUT_SAMPLES path below would dereference NULL.
+    if(!FLACMetadataBlock || !FLACFrameHeader || !FLACsubFramesBuff){
+        log_e("FLAC decode buffers not allocated");
+        m_status = DECODE_FRAME;
+        return ERR_FLAC_SYNC_CODE_NOT_FOUND;
+    }
+
     if(m_f_OggS_found == true){
         m_f_OggS_found = false;
         *bytesLeft -= FLACparseOggHeader(inbuf);
