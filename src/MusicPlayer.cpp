@@ -334,7 +334,17 @@ bool MusicPlayer::playTrack(uint16_t index)
 
     if (pl)
     {
-        _display.setPlaylist(pl->name);
+        // Playlist name with a live track counter, e.g. "RockBrasil 30/150".
+        char playlistLine[MAX_FILENAME_LENGTH + 16];
+        snprintf(
+            playlistLine,
+            sizeof(playlistLine),
+            "%s %u/%u",
+            pl->name,
+            _currentTrack + 1,
+            _playlists.trackCount());
+
+        _display.setPlaylist(playlistLine);
     }
 
     // Extract embedded cover art. Runs before the first audio feed, so it
@@ -1021,7 +1031,16 @@ void MusicPlayer::syncDisplay()
 
     if (pl)
     {
-        _display.setPlaylist(pl->name);
+        char playlistLine[MAX_FILENAME_LENGTH + 16];
+        snprintf(
+            playlistLine,
+            sizeof(playlistLine),
+            "%s %u/%u",
+            pl->name,
+            _currentTrack + 1,
+            _playlists.trackCount());
+
+        _display.setPlaylist(playlistLine);
     }
 
 
