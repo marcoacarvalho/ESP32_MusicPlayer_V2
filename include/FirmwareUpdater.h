@@ -1,7 +1,7 @@
 #ifndef FIRMWAREUPDATER_H
 #define FIRMWAREUPDATER_H
 
-// Firmware update from the SD card. Dropping /update/firmware.bin on the
+// Firmware update from the SD card. Dropping /00update/firmware.bin on the
 // card and rebooting installs that image into the inactive OTA slot and
 // boots it — no USB needed (the board is battery-powered and enclosed).
 //

@@ -51,7 +51,7 @@ bool MusicPlayer::begin()
 
     //--------------------------------------------------------------------------
 
-    // SD firmware update: if /update/firmware.bin is present, flash the
+    // SD firmware update: if /00update/firmware.bin is present, flash the
     // inactive OTA slot and reboot into it. Runs here, before audio, so
     // the shared SPI bus belongs exclusively to the updater while streaming.
     switch (_updater.applyFromSd())

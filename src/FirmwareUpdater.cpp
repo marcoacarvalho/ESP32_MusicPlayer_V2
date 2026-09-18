@@ -11,7 +11,7 @@
 
 namespace
 {
-    constexpr const char* UPDATE_PATH  = "/update/firmware.bin";
+    constexpr const char* UPDATE_PATH  = "/00update/firmware.bin";
     constexpr const char* PREF_NS      = "fwupdate";
     constexpr const char* PREF_PENDING = "pending";
     constexpr const char* PREF_FROM    = "from";
@@ -206,7 +206,7 @@ FirmwareUpdater::Result FirmwareUpdater::applyFromSd()
                 bool cleaned = false;
                 if (SD.remove(UPDATE_PATH))
                     cleaned = true;
-                else if (SD.rename(UPDATE_PATH, "/update/firmware.bin.old"))
+                else if (SD.rename(UPDATE_PATH, "/00update/firmware.bin.old"))
                     cleaned = true;
                 else
                     Serial.println("[Update] could not remove update file");
