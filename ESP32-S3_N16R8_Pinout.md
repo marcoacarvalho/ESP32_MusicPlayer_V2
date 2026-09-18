@@ -29,12 +29,17 @@
 
 | SD Pin | ESP32-S3 GPIO |
 |---------|---------------|
-| VCC | 3.3V |
+| VCC | 5V |
 | GND | GND |
 | SCK | GPIO12 |
 | MOSI | GPIO11 |
 | MISO | GPIO13 |
 | CS | GPIO10 |
+
+Power the MicroSD **module** from 5V: the breakout board has an onboard
+3.3V regulator, so feeding VCC 3.3V causes regulator dropout and the card
+fails to initialize ("Card not found"). The ESP32-side logic pins (SCK/MOSI/
+MISO/CS) are level-shifted by the module and connect to 3.3V GPIOs directly.
 
 ---
 
@@ -42,11 +47,15 @@
 
 | PCM5102A | ESP32-S3 GPIO |
 |-----------|---------------|
-| VIN | 3.3V |
+| VIN | 5V |
 | GND | GND |
 | BCK | GPIO5 |
 | LRCK | GPIO6 |
 | DIN | GPIO7 |
+
+The PCM5102A breakout board has an onboard 3.3V regulator; power it from
+5V. The I²S data pins (BCK/LRCK/DIN) are 3.3V logic and connect to GPIOs
+directly.
 
 ---
 
@@ -91,10 +100,15 @@ Enable the ESP32 internal pull-up resistors.
 |---------|----------|
 | ESP32-S3 | USB / 5V |
 | ST7789 TFT | 3.3V |
-| PCM5102A | 3.3V |
-| MicroSD | 3.3V |
+| PCM5102A | 5V (module has onboard 3.3V reg) |
+| MicroSD | 5V (module has onboard 3.3V reg) |
 
 All grounds must be connected together.
+
+Note: this devkit has a solder pad that enables USB→5V rail passthrough. It is
+**only** needed when powering via USB (without it, 5V-fed modules like the SD
+reader/DAC get no power). When feeding the devkit's 5V pin from the battery
+boost board, 5V is always present and the pad stays unbridged.
 
 ---
 
