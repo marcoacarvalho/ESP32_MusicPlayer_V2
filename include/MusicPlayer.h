@@ -7,6 +7,7 @@
 #include "ButtonManager.h"
 #include "CoverArt.h"
 #include "DisplayManager.h"
+#include "FirmwareUpdater.h"
 #include "Globals.h"
 #include "MetaData.h"
 #include "PlaylistManager.h"
@@ -133,6 +134,7 @@ private:
     ButtonManager _buttons;
     SettingsManager _settings;
     PowerManager _power;
+    FirmwareUpdater _updater;
 
     // Set when the low-battery overlay has been shown, so it appears
     // once per discharge instead of on every sample.

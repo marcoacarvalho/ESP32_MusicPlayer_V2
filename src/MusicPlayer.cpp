@@ -51,6 +51,30 @@ bool MusicPlayer::begin()
 
     //--------------------------------------------------------------------------
 
+    // SD firmware update: if /update/firmware.bin is present, flash the
+    // inactive OTA slot and reboot into it. Runs here, before audio, so
+    // the shared SPI bus belongs exclusively to the updater while streaming.
+    switch (_updater.applyFromSd())
+    {
+    case FirmwareUpdater::Result::Applied:
+        _display.showBootMessage("Flashing...");
+        Serial.println("[Update] done, rebooting");
+        delay(500);
+        ESP.restart();
+        break;
+
+    case FirmwareUpdater::Result::Failed:
+        _display.showError("UPDATE FAILED", "Keeping old firmware");
+        Serial.println("Firmware update failed");
+        return false;
+
+    case FirmwareUpdater::Result::None:
+    default:
+        break;
+    }
+
+    //--------------------------------------------------------------------------
+
     _display.showBootMessage("Audio...");
 
     if (!_audio.begin())
