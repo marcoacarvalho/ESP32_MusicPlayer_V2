@@ -125,6 +125,16 @@ input; boost output feeds the devkit 5V pin.
 | IN+ / IN− (back pads) | USB-C charger input 5 V |
 | OUT+ / OUT− | DevKit **5V pin** and GND (**trimmer must be preset to 5.00 V before first power-up**) |
 
+> **Power requirement:** the boost must hold ≥ ~4.6 V at the devkit's 5V pin
+> under the SD-read load spikes. A weak/marginal boost (tiny inductor, MT3608-class
+> foldback) sags ~1 V on battery-only SD reads → drops the devkit's 3.3 V
+> regulator out of regulation → the display dims and the ESP freezes or
+> BROWNOUT-resets. Symptom is battery-only; with USB the rail is held by the
+> charger input. If that happens, the module is defective/undersized — swap it
+> for a healthy 1S-capable boost (≥2 A at 5 V, input from ~2.5 V) rather than
+> chasing caps. A 470 µF cap directly across the module output can also
+> collapse an MT3608-class boost on startup.
+
 Use the board variant **with discharge protection** unless the bare cell
 has its own protection PCB. Never short the `T` pad on protected variants.
 
