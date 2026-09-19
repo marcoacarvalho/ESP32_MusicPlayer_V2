@@ -25,7 +25,7 @@ Removing any of them bricks boot or breaks PSRAM allocation used by the audio de
 
 `src/main.cpp` only constructs `MusicPlayer` and calls `begin()`/`update()`. All orchestration lives in `MusicPlayer` (`MusicPlayer.cpp`), which owns these subsystems:
 
-- **AudioPlayer** — wraps the vendored `ESP32-audioI2S` lib (`lib/ESP32-audioI2S`, local copy, not a submodule). Playback from `SD`, pause/resume, volume 0–100 % mapped linearly onto the lib's 22-step table (step 21 = unity gain at 100 %).
+- **AudioPlayer** — wraps the vendored `ESP32-audioI2S` lib (`lib/ESP32-audioI2S`, local copy, not a submodule). Playback from `SD`, pause/resume, volume 0–100 % mapped linearly onto the lib's 22-step table (step 21 = unity gain at 100 %). A fixed +6 dB digital preamp (`kPreampLinear`) is folded into the PCM callback gain so passive line-in headphones get headroom at normal volumes.
 - **PlaylistManager** — mounts SD, scans `/playlists/*.m3u`, parses M3U. The playlist table is PSRAM-allocated; `scanPlaylists()` parses **every** .m3u once into per-playlist PSRAM track caches (`buildTrackCaches()`), so `loadPlaylist()`, `trackPath()` and browser navigation (`tracks()`/`trackCount(index)` borrowed views) are pure-memory operations — no SD access while audio streams.
 - **DisplayManager** — ST7789 UI, dirty-flag redraw (`_dirty` full / `_progressDirty` time strip / `_coverDirty` album frame), temporary message overlay. `_browserActive` makes the playlist browser a modal screen: player redraws and overlays are suppressed until it closes. The codec badge uses vector fonts (`FreeSansBold9pt7b`/`FreeSans9pt7b`); any code that sets a custom font must restore the default with `setFont(nullptr)` afterwards, or all later text renders wrong.
 - **ButtonManager** — debounce + click/long-press/repeat events into a small event queue. Auto-repeat is enabled **only** for Vol± (Next/Prev long-presses fire once).
@@ -57,7 +57,7 @@ Browser controls: Vol+ moves the playlist pane up, Vol− down (both with repeat
 
 ## Audio-library callback pattern
 
-The audio lib calls weak global C functions (`audio_id3data`, `audio_showstreamtitle`, `audio_eof_mp3`, ...), all implemented in `AudioPlayer.cpp` and routed through the `AudioPlayer::s_instance` singleton. New callbacks must follow this pattern. ID3 title/artist and ReplayGain arrive through these callbacks mid-playback; `play()` sets a provisional gain of 0.5 until the tag is parsed.
+The audio lib calls weak global C functions (`audio_id3data`, `audio_showstreamtitle`, `audio_eof_mp3`, ...), all implemented in `AudioPlayer.cpp` and routed through the `AudioPlayer::s_instance` singleton. New callbacks must follow this pattern. ID3 title/artist and ReplayGain arrive through these callbacks mid-playback; `play()` starts each track at unity gain until the tag is parsed.
 
 ## Known quirks
 

@@ -5,6 +5,12 @@
 
 #include "Utils.h"
 
+// Fixed digital preamp (+6 dB) applied in the PCM callback. Compensates for
+// driving passive line-in headphones at the DAC's 2.1 Vrms ceiling so that
+// normal listening no longer needs max volume. Folded into the same gain
+// factor as ReplayGain; clips at full scale rather than distorting.
+static constexpr float kPreampLinear = 2.0f;
+
 AudioPlayer* AudioPlayer::s_instance = nullptr;
 
 AudioPlayer::AudioPlayer()
@@ -39,10 +45,7 @@ void AudioPlayer::pcmCallback(int16_t sample[2])
     if (!ap)
         return;
 
-    const float g = ap->_replayGain;
-
-    if (g == 1.0f)
-        return;
+    const float g = ap->_replayGain * kPreampLinear;
 
     int32_t left  = (int32_t)(sample[0] * g);
     int32_t right = (int32_t)(sample[1] * g);
@@ -78,7 +81,7 @@ bool AudioPlayer::play(const char* path)
         return false;
     }
 
-    _replayGain = 0.5f;
+    _replayGain = 1.0f;
     _latchedBitrate = 0;
 
     _audio.stopSong();
