@@ -169,20 +169,29 @@ Storage:
 
 ---
 
-# Planned User Interface
+# User Interface
+
+Player screen, 320×170 landscape (all coordinates from `DisplayManager.cpp`):
 
 ```text
-+------------------------------------------------------+
-| Album Art | Song Title                               |
-|           | Artist                                   |
-|           | Playlist                                 |
-|           |------------------------------------------|
-|           | ██████████████████████░░░░░░░            |
-|           | 01:34                     04:52          |
-|------------------------------------------------------|
-| Vol:12   Repeat:Playlist   MP3 320kbps               |
-+------------------------------------------------------+
++--------------------------------------------------------------+
+| +----------+  Song title (scrolling)                     x145 |
+| |  Cover   |  Artist                                          |
+| |  art     |  Album                                            |
+| | 120x120  |  Playlist                                         |
+| | (x10,y10)|  MP3 320kbps / FLAC 44.1kHz...                    |
+| +----------+                                                  |
+| ██████████████████████░░░░░░░░        progress (y138, 300px)  |
+| 01:34                             04:52                       |
+| PLAY  VOL 12  REP SHUF LIST                        [batt icon]|
++--------------------------------------------------------------+
 ```
+
+Full-screen redraw is dirty-flag driven (album art, time strip, and status
+updates redraw independently). A long-press of Next opens a modal two-pane
+**playlist browser** (Vol± scrolls playlists, Next/Prev move the track
+cursor, Play loads, long-press Next exits). The boot sequence shows a yellow
+splash with a progress bar, followed by the player screen.
 
 ## Future Features
 
