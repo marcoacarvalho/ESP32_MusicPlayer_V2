@@ -193,12 +193,11 @@ updates redraw independently). A long-press of Next opens a modal two-pane
 cursor, Play loads, long-press Next exits). The boot sequence shows a yellow
 splash with a progress bar, followed by the player screen.
 
-## Future Features
+## Future Ideas
 
-- Album artwork
-- Smooth scrolling text
+Album art, text scrolling, the volume overlay, and the playlist browser are
+already implemented. Remaining ideas:
+
 - Color themes
-- Volume overlay
-- Playlist browser
 - Settings menu
 - Optional spectrum visualizer
