@@ -171,17 +171,17 @@ Storage:
 
 # User Interface
 
-Player screen, 320×170 landscape (all coordinates from `DisplayManager.cpp`):
+Player screen, 320×170 landscape:
 
 ```text
 +--------------------------------------------------------------+
-| +----------+  Song title (scrolling)                     x145 |
+| +----------+  Song title (scrolling)                         |
 | |  Cover   |  Artist                                          |
 | |  art     |  Album                                            |
 | | 120x120  |  Playlist                                         |
-| | (x10,y10)|  MP3 320kbps / FLAC 44.1kHz...                    |
+| |          |  MP3 320kbps / FLAC 44.1kHz...                    |
 | +----------+                                                  |
-| ██████████████████████░░░░░░░░        progress (y138, 300px)  |
+| ██████████████████████░░░░░░░░           progress            |
 | 01:34                             04:52                       |
 | PLAY  VOL 12  REP SHUF LIST                        [batt icon]|
 +--------------------------------------------------------------+
