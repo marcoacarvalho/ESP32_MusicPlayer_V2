@@ -106,7 +106,18 @@ the recovery path if anything goes wrong.
 - **FirmwareUpdater** — SD-card OTA.
 - **PowerManager** — battery gauge, charger detection, low/critical shutdown.
 
+## Acknowledgments
+
+Audio playback is built on the excellent
+[**ESP32-audioI2S**](https://github.com/schreibfaul1/ESP32-audioI2S) library by
+**schreibfaul1** (GPL-3.0). A local copy is vendored under `lib/ESP32-audioI2S`
+so the player needs no network access and the source is always available —
+thank you for the great work.
+
+Other dependencies: Adafruit GFX / ST7735-ST7789 (TFT), bitbank2/JPEGDEC
+(cover art).
+
 ## License
 
 GPL-3.0 — see [`LICENSE`](LICENSE). The vendored audio library
-(`lib/ESP32-audioI2S`) is likewise GPL-3.0.
+(`lib/ESP32-audioI2S`, by schreibfaul1) is likewise GPL-3.0.
