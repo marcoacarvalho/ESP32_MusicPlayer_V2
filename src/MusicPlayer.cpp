@@ -1244,14 +1244,14 @@ void MusicPlayer::handleButtonEvent(const ButtonManager::Event& event)
 
             case ButtonId::Next:
                 if (event.type == ButtonEvent::Click)
-                    browseMoveTrack(1);
+                    browseMoveTrack(-1);
                 else if (event.type == ButtonEvent::LongPress)
                     exitBrowser();
                 break;
 
             case ButtonId::Previous:
                 if (event.type == ButtonEvent::Click)
-                    browseMoveTrack(-1);
+                    browseMoveTrack(1);
                 break;
 
             case ButtonId::VolumeUp:

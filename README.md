@@ -63,9 +63,9 @@ paths, so keep layouts ASCII-only.
 | Prev | previous track | previous track |
 | Vol+ / Vol− | louder / quieter | auto-repeat adjust |
 
-In the playlist browser: Vol+/Vol− move between playlists, Next/Prev move
-through tracks, Play loads the highlighted playlist and plays the selected
-track, long-press Next exits the browser.
+In the playlist browser: Vol+/Vol− move between playlists, Next moves the
+track cursor up, Prev moves it down, Play loads the highlighted playlist and
+plays the selected track, long-press Next exits the browser.
 
 ## Build
 
