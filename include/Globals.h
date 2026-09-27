@@ -119,7 +119,7 @@ constexpr float BATTERY_ADC_SCALE = 1.027f;
 
 constexpr uint32_t BATTERY_SAMPLE_INTERVAL_MS = 5000;
 
-constexpr uint8_t BATTERY_LOW_PERCENT      = 15;
+constexpr uint8_t BATTERY_LOW_PERCENT      = 5;
 
 // How often the low-battery overlay is shown while below the low
 // threshold (a few seconds of alert, then back to the play screen).
