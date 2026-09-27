@@ -87,7 +87,6 @@ bool PowerManager::begin()
     _percent = -1;
     _chargerPresent = false;
     _lastSampleAt = 0;
-    _criticalStreak = 0;
 
     sample();
 
@@ -127,13 +126,12 @@ void PowerManager::sample()
     if (pulledUp - pulledDown >= FLOATING_DELTA_MV)
     {
         // No battery divider wired: hide the gauge and never let the
-        // critical path fire on noise.
+        // low-battery path fire on noise.
         if (_percent >= 0)
             Serial.println("[Power] battery sense floating, gauge disabled");
 
         _percent = -1;
         _millivolts = 0;
-        _criticalStreak = 0;
 
         return;
     }
@@ -159,16 +157,6 @@ void PowerManager::sample()
     }
 
     _percent = voltageToPercent(_millivolts);
-
-    if (_percent < BATTERY_CRITICAL_PERCENT)
-    {
-        if (_criticalStreak < BATTERY_CRITICAL_SAMPLES)
-            ++_criticalStreak;
-    }
-    else
-    {
-        _criticalStreak = 0;
-    }
 }
 
 bool PowerManager::isCharging() const
@@ -189,9 +177,4 @@ uint32_t PowerManager::millivolts() const
 bool PowerManager::isLow() const
 {
     return _percent >= 0 && _percent < BATTERY_LOW_PERCENT;
-}
-
-bool PowerManager::isCritical() const
-{
-    return _criticalStreak >= BATTERY_CRITICAL_SAMPLES;
 }

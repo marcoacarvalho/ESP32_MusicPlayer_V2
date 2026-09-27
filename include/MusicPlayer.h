@@ -104,11 +104,8 @@ private:
 
     void markSettingsDirty();
 
-    // Battery gauge updates, low-battery warning and the critical-level
-    // shutdown path.
+    // Battery gauge updates and the recurring low-battery reminder.
     void handlePower();
-
-    [[noreturn]] void powerCriticalShutdown();
 
     void handleButtons();
 
@@ -153,9 +150,10 @@ private:
     PowerManager _power;
     FirmwareUpdater _updater;
 
-    // Set when the low-battery overlay has been shown, so it appears
-    // once per discharge instead of on every sample.
-    bool _batteryLowWarned = false;
+    // Last time the low-battery overlay was shown, so it repeats at a
+    // fixed cadence instead of once per discharge. Zero = never warned in
+    // this session, which makes the first low reading warn immediately.
+    uint32_t _lastLowWarnAt = 0;
 
     uint16_t _currentTrack;
 };

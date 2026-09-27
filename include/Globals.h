@@ -119,13 +119,11 @@ constexpr float BATTERY_ADC_SCALE = 1.027f;
 
 constexpr uint32_t BATTERY_SAMPLE_INTERVAL_MS = 5000;
 
-// The battery must read below the critical threshold for this many
-// consecutive samples before shutting down, so brief SD-read voltage
-// sags cannot trip it.
-constexpr uint8_t BATTERY_CRITICAL_SAMPLES = 3;
-
 constexpr uint8_t BATTERY_LOW_PERCENT      = 15;
-constexpr uint8_t BATTERY_CRITICAL_PERCENT = 5;
+
+// How often the low-battery overlay is shown while below the low
+// threshold (a few seconds of alert, then back to the play screen).
+constexpr uint32_t LOW_BATTERY_WARN_INTERVAL_MS = 120000;
 
 // -----------------------------------------------------------------------------
 // Button timing

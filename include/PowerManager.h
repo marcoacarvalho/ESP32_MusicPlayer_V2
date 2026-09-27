@@ -25,7 +25,7 @@
 // Battery and charger monitoring for the LX-LCBST power board. Samples
 // the battery terminal voltage through an external resistor divider and
 // a charger-present line, smooths both, and exposes percent/charging
-// state plus low/critical flags for the player to act on.
+// state plus a low flag for the player to act on.
 class PowerManager
 {
 public:
@@ -43,10 +43,6 @@ public:
 
     bool isLow() const;
 
-    // Only true after BATTERY_CRITICAL_SAMPLES consecutive readings below
-    // the critical threshold, so transient load sags are ignored.
-    bool isCritical() const;
-
 private:
     void sample();
 
@@ -55,7 +51,6 @@ private:
     bool _chargerPresent = false;
 
     uint32_t _lastSampleAt = 0;
-    uint8_t _criticalStreak = 0;
 };
 
 #endif // POWERMANAGER_H

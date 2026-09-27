@@ -18,8 +18,9 @@ firmware-update path (no USB needed once installed).
   dead tracks.
 - **UI** — 320×170 landscape ST7789 TFT: track title/artist scrolling,
   progress bar, codec/quality badge, embedded cover art (FLAC `PICTURE` and
-  MP3 `APIC`), a full playlist browser, and a battery gauge with low-battery
-  warning and critical shutdown to deep-sleep.
+  MP3 `APIC`), a full playlist browser, and a battery gauge with a recurring
+  low-battery reminder (a few seconds of alert every couple of minutes — the
+  power switch and the battery's own protection handle the real shutdown).
 - **Persistence** — volume, playlist, track position, and repeat mode are
   restored on boot from NVS. Track position is saved regularly while playing
   and resumed at the stored offset.
@@ -104,7 +105,7 @@ the recovery path if anything goes wrong.
 - **CoverArt** — extracts and JPEG-decodes embedded art into PSRAM.
 - **SettingsManager** — NVS persistence.
 - **FirmwareUpdater** — SD-card OTA.
-- **PowerManager** — battery gauge, charger detection, low/critical shutdown.
+- **PowerManager** — battery gauge, charger detection, recurring low-battery reminder.
 
 ## Acknowledgments
 

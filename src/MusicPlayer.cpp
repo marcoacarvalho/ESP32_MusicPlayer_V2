@@ -18,7 +18,6 @@
 #include "MusicPlayer.h"
 
 #include <esp_heap_caps.h>
-#include <esp_sleep.h>
 #include "Utils.h"
 
 namespace
@@ -276,54 +275,22 @@ void MusicPlayer::handlePower()
     if (percent >= 0)
         _display.setBattery(percent, _power.isCharging());
 
-    // Warn once per discharge below the low threshold.
-    if (_power.isLow() && !_batteryLowWarned)
+    // Recurring low-battery reminder: a few seconds of overlay every two
+    // minutes, then back to the play screen. Real shutdown is handled by
+    // the power switch and the battery's own protection, so playback just
+    // keeps going while the user is kept informed.
+    if (_power.isLow() && !_power.isCharging() &&
+        _screen == UiScreen::Player &&
+        (_lastLowWarnAt == 0 ||
+         millis() - _lastLowWarnAt >= LOW_BATTERY_WARN_INTERVAL_MS))
     {
-        _batteryLowWarned = true;
+        _lastLowWarnAt = millis();
 
-        if (_screen == UiScreen::Player)
-        {
-            _display.showTemporaryMessage(
-                "BATTERY LOW",
-                "Please recharge",
-                3000);
-        }
+        _display.showTemporaryMessage(
+            "BATTERY LOW",
+            "Please recharge",
+            3000);
     }
-    else if (!_power.isLow())
-    {
-        _batteryLowWarned = false;
-    }
-
-    if (_power.isCritical())
-        powerCriticalShutdown();
-}
-
-void MusicPlayer::powerCriticalShutdown()
-{
-    Serial.println("[Power] battery critically low, shutting down");
-
-    // Persist current position before the decoder is stopped.
-    _settings.setTrackPosition(_audio.currentTime());
-    _settings.savePosition();
-
-    _audio.stop();
-
-    // Persist any pending state; there is no graceful path after this.
-    if (_settingsDirty)
-    {
-        _settingsDirty = false;
-        _settings.save();
-    }
-
-    _display.showError(
-        "BATTERY LOW",
-        "Charge required");
-
-    delay(2000);
-
-    // Deep sleep with no wake source: draw drops to microamps until the
-    // user presses reset or applies charger power.
-    esp_deep_sleep_start();
 }
 
 bool MusicPlayer::playTrack(uint16_t index)
