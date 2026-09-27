@@ -111,6 +111,12 @@ constexpr uint8_t PIN_POWER_SENSE = 42;
 // (Rtop + Rbottom) / Rbottom of the battery sense divider.
 constexpr float BATTERY_DIVIDER_RATIO = 2.0f;
 
+// Field calibration multiplier on top of the divider ratio: compensates
+// for resistor tolerance and S3 ADC gain error so the reported terminal
+// volts match a DMM. Measured: full cell reads 4.076 V on the DMM while
+// the uncalibrated gauge reported ~3.97 V -> 4076/3970 ~= 1.027.
+constexpr float BATTERY_ADC_SCALE = 1.027f;
+
 constexpr uint32_t BATTERY_SAMPLE_INTERVAL_MS = 5000;
 
 // The battery must read below the critical threshold for this many

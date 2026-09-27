@@ -31,9 +31,8 @@ namespace
         { 3750,  48 },
         { 3850,  68 },
         { 3950,  82 },
-        { 4050,  92 },
-        { 4150,  98 },
-        { 4200, 100 }
+        { 4050,  96 },
+        { 4076, 100 }
     };
 
     constexpr size_t CURVE_SIZE = sizeof(CURVE) / sizeof(CURVE[0]);
@@ -145,7 +144,7 @@ void PowerManager::sample()
         reading += analogReadMilliVolts(PIN_BATTERY_ADC);
 
     // Pin-side millivolts scaled back up to the battery terminal.
-    reading = reading * BATTERY_DIVIDER_RATIO / ADC_OVERSAMPLE;
+    reading = reading * BATTERY_ADC_SCALE * BATTERY_DIVIDER_RATIO / ADC_OVERSAMPLE;
 
     if (_percent < 0)
     {
