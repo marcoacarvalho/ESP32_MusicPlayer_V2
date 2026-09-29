@@ -22,11 +22,11 @@
 
 #include "Utils.h"
 
-// Fixed digital preamp (+10 dB) applied in the PCM callback. Compensates for
+// Fixed digital preamp (+14 dB) applied in the PCM callback. Compensates for
 // driving passive line-in headphones at the DAC's 2.1 Vrms ceiling so that
 // normal listening no longer needs max volume. Folded into the same gain
 // factor as ReplayGain; clips at full scale rather than distorting.
-static constexpr float kPreampLinear = 3.2f;
+static constexpr float kPreampLinear = 5.0f;
 
 AudioPlayer* AudioPlayer::s_instance = nullptr;
 
