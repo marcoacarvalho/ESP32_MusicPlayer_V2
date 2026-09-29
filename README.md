@@ -7,7 +7,7 @@ firmware-update path (no USB needed once installed).
 ## Features
 
 - **Audio** — FLAC and MP3 playback via an I2S PCM5102A DAC. Linear volume
-  0–100 %, a fixed +10 dB PCM preamp for passive line-in headphones, and
+  0–100 %, a fixed +17 dB PCM preamp for passive line-in headphones, and
   ReplayGain support applied per track.
 - **Playlists** — reads `.m3u` playlists from an SD card; all playlists are
   parsed once at boot into PSRAM so navigation never touches the SD during
