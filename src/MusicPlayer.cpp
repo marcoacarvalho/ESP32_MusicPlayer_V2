@@ -236,24 +236,6 @@ void MusicPlayer::update()
         _settings.savePosition();
     }
 
-    // Temporary preamp diagnostic: every 3 s while playing, push the
-    // digital gain values measured inside the PCM callback to the screen
-    // so the install/build question can be settled without serial.
-    if (_audio.isPlaying() && millis() >= _pkDiagAt)
-    {
-        _pkDiagAt = millis() + 3000;
-
-        char line1[24];
-        char line2[24];
-
-        snprintf(line1, sizeof(line1), "PK in %.2f out %.2f",
-                 _audio.pkIn(), _audio.pkOut());
-        snprintf(line2, sizeof(line2), "gain %.2fx",
-                 _audio.cbGain());
-
-        _display.showTemporaryMessage(line1, line2, 2000);
-    }
-
     handlePower();
 
     // Handle end-of-file transition

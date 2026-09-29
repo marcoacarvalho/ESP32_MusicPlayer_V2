@@ -65,7 +65,7 @@ constexpr const char PLAYLIST_DIRECTORY[] = "/playlists";
 // Firmware identity
 // -----------------------------------------------------------------------------
 
-constexpr const char FIRMWARE_VERSION[] = "v1.4-dbg";
+constexpr const char FIRMWARE_VERSION[] = "v1.4";
 
 // -----------------------------------------------------------------------------
 // Limits

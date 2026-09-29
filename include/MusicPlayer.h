@@ -155,10 +155,6 @@ private:
     // this session, which makes the first low reading warn immediately.
     uint32_t _lastLowWarnAt = 0;
 
-    // Temporary preamp diagnostic: last time the gain readout was pushed
-    // to the display. Removed together with the diagnostic members.
-    uint32_t _pkDiagAt = 0;
-
     uint16_t _currentTrack;
 };
 

@@ -64,8 +64,6 @@ void AudioPlayer::pcmCallback(int16_t sample[2])
 
     const float g = ap->_replayGain * kPreampLinear;
 
-    const float inPeak = (float)max(abs(sample[0]), abs(sample[1])) / 32767.0f;
-
     int32_t left  = (int32_t)(sample[0] * g);
     int32_t right = (int32_t)(sample[1] * g);
 
@@ -77,13 +75,6 @@ void AudioPlayer::pcmCallback(int16_t sample[2])
 
     sample[0] = left;
     sample[1] = right;
-
-    // Temporary diagnostic peak tracking, decayed so it reads fresh peaks.
-    const float outPeak = (float)max(abs(left), abs(right)) / 32767.0f;
-
-    ap->_pkIn  = max(ap->_pkIn  * 0.999f, inPeak);
-    ap->_pkOut = max(ap->_pkOut * 0.999f, outPeak);
-    ap->_cbGain = g;
 }
 
 void AudioPlayer::update()

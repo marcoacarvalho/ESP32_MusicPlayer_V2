@@ -74,23 +74,11 @@ public:
     // Gives the global callbacks access to the active instance.
     static AudioPlayer* instance();
 
-    // --- Temporary preamp diagnostic (removed after resolution) ---
-    // Peak sample magnitude as a fraction of full scale measured inside
-    // the PCM callback at its input and after the gain is applied, plus
-    // the gain value actually used.
-    float pkIn() const { return _pkIn; }
-    float pkOut() const { return _pkOut; }
-    float cbGain() const { return _cbGain; }
-
 private:
 
     static void pcmCallback(int16_t sample[2]);
 
     float _replayGain = 1.0f;
-
-    float _pkIn = 0.0f;
-    float _pkOut = 0.0f;
-    float _cbGain = 1.0f;
 
     static AudioPlayer* s_instance;
 
